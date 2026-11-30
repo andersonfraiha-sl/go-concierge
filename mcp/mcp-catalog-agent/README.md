@@ -2,11 +2,11 @@
 
 Esta POC consulta `tools/list` do endpoint MCP e mantém as definições completas em um catálogo por runtime. O modelo recebe um catálogo inicial com `name` e a descrição integral, além de duas function definitions fixas: `inspect_mcp_tool` e `call_mcp_tool`. O schema da operação MCP entra na conversa somente quando o modelo inspeciona essa operação. A chamada passa pelo client MCP e valida os argumentos com o `inputSchema` publicado.
 
-O servidor reaproveita Capability Views e publica nomes `domain.service.module.operation` em lowercase e kebab-case. O endpoint padrão é `http://127.0.0.1:3337/mcp/gruvi/bff`, com Building Operation e Mobile. A única colisão conhecida, as duas operações Mobile `GetParametersController_handle`, recebe um sufixo estável de método, path e hash.
+O servidor reaproveita Capability Views e publica nomes `domain.service.module.operation` em lowercase e kebab-case. O endpoint padrão é `http://127.0.0.1:3337/mcp/gruvi/bff`, com Building Operation.
 
 ## Configuração
 
-O servidor lê as configurações de sources e upstream já usadas por Capability Views, como `B2C_CLIENT_KEYCLOAK_TOKEN`, `MCP_VIEWS_OPENAPI_PATH`, `MCP_VIEWS_MOBILE_OPENAPI_PATH`, `MCP_VIEWS_UPSTREAM_BASE_URL` e `MCP_VIEWS_MOBILE_APP_CHECK_TOKEN`. As opções próprias `MCP_CATALOG_AGENT_MCP_HOST` e `MCP_CATALOG_AGENT_MCP_PORT` controlam host e porta; por padrão usa loopback e porta `3337`.
+O servidor lê as configurações de sources e upstream já usadas por Capability Views, como `MCP_VIEWS_OPENAPI_PATH` e `MCP_VIEWS_UPSTREAM_BASE_URL`. As opções próprias `MCP_CATALOG_AGENT_MCP_HOST` e `MCP_CATALOG_AGENT_MCP_PORT` controlam host e porta; por padrão usa loopback e porta `3337`.
 
 O agent usa `MCP_CATALOG_AGENT_MCP_URL` para um endpoint único ou `MCP_CATALOG_AGENT_SERVERS_JSON` para vários endpoints no formato `[ { "name": "gruviBff", "url": "http://127.0.0.1:3337/mcp/gruvi/bff", "tokenEnv": "B2C_CLIENT_KEYCLOAK_TOKEN" } ]`. Sem essas variáveis, conecta ao endpoint padrão acima. O JSON aceita somente `name`, `url` e `tokenEnv`; endpoints configurados precisam ter nomes de tools distintos.
 

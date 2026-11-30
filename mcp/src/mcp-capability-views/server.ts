@@ -154,13 +154,6 @@ export function capabilityViewsConfigFromEnv(env: NodeJS.ProcessEnv = process.en
         openapiPath: env.MCP_VIEWS_OPENAPI_PATH?.trim() || fastMcpConfig.openapiPath,
         upstreamBaseUrl: buildingOperationBaseUrl,
       },
-      {
-        id: 'bff-mobile',
-        hierarchy: { domain: 'gruvi', service: 'bff', module: 'mobile' },
-        openapiPath: env.MCP_VIEWS_MOBILE_OPENAPI_PATH?.trim() || 'mobile.json',
-        upstreamBaseUrl: env.MCP_VIEWS_MOBILE_UPSTREAM_BASE_URL?.trim() || buildingOperationBaseUrl,
-        headerEnv: { 'x-app-check-token': 'MCP_VIEWS_MOBILE_APP_CHECK_TOKEN' },
-      },
     ];
   }
   const resolvedSourceHeaders = Object.fromEntries(sources.map(rawSource => {

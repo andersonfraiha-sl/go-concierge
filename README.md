@@ -488,7 +488,7 @@ Console e telas antigas ficam em `apps/console/web/okf` e `apps/backdoor/web/okf
 <details>
 <summary><strong>mcp/: servidor MCP do catálogo Gruvi (Node, npm)</strong></summary>
 
-Única parte do repo que usa npm. Transforma as OpenAPIs do BFF do Gruvi (`building-operation.json`, `mobile.json`) em tools `gruvi.bff.<módulo>.<operação>` em `/mcp/gruvi/bff`. O concierge consome via `internal/core/clientes/mcp`: `tools/list` vira recursos da account e `chamar_recurso` executa por `tools/call`.
+Única parte do repo que usa npm. Transforma a OpenAPI do BFF do Gruvi (`building-operation.json`) em tools `gruvi.bff.<módulo>.<operação>` em `/mcp/gruvi/bff`. O concierge consome via `internal/core/clientes/mcp`: `tools/list` vira recursos da account e `chamar_recurso` executa por `tools/call`.
 
 ```bash
 cp mcp/.env.example mcp/.env

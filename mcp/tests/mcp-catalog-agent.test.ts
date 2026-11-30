@@ -288,10 +288,10 @@ test('Naming canônico separa acrônimos, PascalCase e duplicatas sem depender d
     operationId: 'CreateVisitController_handle',
   }), 'gruvi.bff.building-operation.create-visit-controller-handle');
   assert.equal(buildMcpToolName({ hierarchy: { domain: 'API Core' }, operationId: 'FetchJSONSchema' }), 'api-core.fetch-json-schema');
-  const first = buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'mobile' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/mobile/{persona}/companies/{companyId}/communications-parameters', duplicateOperationId: true });
-  const second = buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'mobile' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/mobile/{persona}/companies/{companyId}/ticket-parameters', duplicateOperationId: true });
+  const first = buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'fixture' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/fixture/{companyId}/communications-parameters', duplicateOperationId: true });
+  const second = buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'fixture' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/fixture/{companyId}/ticket-parameters', duplicateOperationId: true });
   assert.notEqual(first, second);
-  assert.equal(first, buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'mobile' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/mobile/{persona}/companies/{companyId}/communications-parameters', duplicateOperationId: true }));
+  assert.equal(first, buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'fixture' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/fixture/{companyId}/communications-parameters', duplicateOperationId: true }));
   assert.throws(() => buildMcpToolName({ hierarchy: { domain: 'x'.repeat(60) }, operationId: 'y'.repeat(70) }), /128 caracteres/);
   assert.throws(() => buildMcpToolName({ hierarchy: { domain: '' }, operationId: 'x' }), /inválidos/);
 });
@@ -322,17 +322,16 @@ test('Colisão residual após normalização falha explicitamente no startup', a
   }
 });
 
-test('Catálogo vem do tools/list real: 138 nomes únicos, descrição integral e prompt inicial sem schemas', async () => {
+test('Catálogo BO vem do tools/list real com nomes únicos, descrição integral e prompt inicial sem schemas', async () => {
   const env = {
     UPSTREAM_BASE_URL: 'http://127.0.0.1:1',
     UPSTREAM_AUTH_MODE: 'request_bearer',
     MCP_VIEWS_OPENAPI_PATH: 'building-operation.json',
-    MCP_VIEWS_MOBILE_OPENAPI_PATH: 'mobile.json',
-    MCP_VIEWS_MOBILE_APP_CHECK_TOKEN: appCheck,
   };
   const agentEnv = { ...env, B2C_CLIENT_KEYCLOAK_TOKEN: bearerA };
   const config = mcpCatalogAgentServerConfigFromEnv(env);
   assert.equal(config.port, 3337);
+  assert.deepEqual(config.sources.map(source => source.id), ['bff-building-operation']);
   const server = new CapabilityViewsServer({ ...config, port: 0 });
   await server.start();
   let catalog: Awaited<ReturnType<typeof connectMcpCatalog>> | undefined;
@@ -340,12 +339,17 @@ test('Catálogo vem do tools/list real: 138 nomes únicos, descrição integral 
     const activeCatalog = await connectMcpCatalog([{ name: 'bff', url: new URL('/mcp/gruvi/bff', server.url).href, tokenEnv: 'B2C_CLIENT_KEYCLOAK_TOKEN' }], agentEnv);
     catalog = activeCatalog;
     const definitions = activeCatalog.list();
-    assert.equal(definitions.length, 138);
-    assert.equal(new Set(definitions.map(tool => tool.name)).size, 138);
+    assert.equal(definitions.length, 31);
+    assert.equal(new Set(definitions.map(tool => tool.name)).size, definitions.length);
+    assert.ok(definitions.every(tool => tool.name.startsWith('gruvi.bff.building-operation.')));
+    assert.ok(!definitions.some(tool => tool.name.startsWith('gruvi.bff.mobile.')));
+    assert.ok(server.viewPaths.includes('/mcp/gruvi/bff/building-operation'));
+    assert.ok(!server.viewPaths.includes('/mcp/gruvi/bff/mobile'));
     assert.ok(definitions.every(tool => /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)*$/.test(tool.name)));
-    const duplicates = definitions.filter(tool => tool.name.startsWith('gruvi.bff.mobile.get-parameters-controller-handle-'));
-    assert.equal(duplicates.length, 2);
-    assert.ok(duplicates.every(tool => tool.name.length <= 128));
+    assert.ok(definitions.every(tool => tool.name.length <= 128));
+    for (const operation of ['get-company-by-document', 'fetch-unit-packages', 'get-package-delivery-code', 'fetch-visit-reasons', 'create-visit', 'confirm-document-upload', 'get-unit-fee-by-unit-id']) {
+      assert.ok(definitions.some(tool => tool.name === `gruvi.bff.building-operation.${operation}-controller-handle`), operation);
+    }
     for (const definition of definitions) {
       const original = server.registry?.capabilities.find(capability => capability.toolName === definition.name)?.definition;
       assert.equal(definition.description, original?.description);
