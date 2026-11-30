@@ -315,7 +315,7 @@ Os módulos harness/core continuam no mesmo processo. O runtime consome dados po
 | `apps/console` | API própria, interface de conversa e recebimento de respostas emuladas |
 | `internal/httpapp` | infraestrutura HTTP compartilhada, sem dependência de banco ou runtime |
 | `okf/` | semente do catálogo: agentes e instantâneo do Nexus |
-| `mcp/` | servidor MCP do catálogo Gruvi, Node (legado) |
+| `mcp/` | servidor MCP do catálogo Gruvi, TypeScript/FastMCP |
 | `docs/superpowers` | specs, planos, medições, auditorias |
 
 <details>
@@ -498,7 +498,7 @@ cd mcp && npm ci && npm run start:mcp:catalog-agent        # fora do Docker, pra
 
 - O MCP só escuta em loopback; de fora, use o repasse `http://127.0.0.1:8090/mcp/gruvi/bff` com `Authorization: Bearer <token B2C>`. O repasse não injeta o token do `.env`.
 - `MCP_AUTH=b2c` (padrão): token pelo SMS de dev do Spaces, renovado pelo `refresh_token`, gravado em `MCP_TOKEN_FILE`. `file`, `bearer` e `keycloak` são as alternativas.
-- **401 do MCP?** `MCP_B2C_MOBILE` sem acesso, ou o `concierge` recriado sem recriar o `mcp`. `docker compose up -d --build` recria os dois.
+- **401 do MCP?** Confira o Bearer enviado na request e o acesso associado a `MCP_B2C_MOBILE`.
 
 </details>
 
