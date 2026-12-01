@@ -828,34 +828,18 @@ func valorMCP(nome string, res *recurso.Resultado) (any, error) {
 	if res.Falhou {
 		return nil, fmt.Errorf("servidor MCP: %s", Corta(res.Texto, 400))
 	}
-	value, err := normalizarValorMCP(res.Valor)
-	if err != nil {
-		return nil, err
-	}
-	if nome == ferramentaCriarVisita {
-		m, ok := value.(map[string]any)
-		if !ok {
-			return nil, &resultadoMCPIncerto{motivo: "a resposta não contém a visita criada"}
-		}
-		visit, ok := m["visit"].(map[string]any)
-		if !ok {
-			return nil, &resultadoMCPIncerto{motivo: "a resposta não confirma a visita criada"}
-		}
-		status := strings.ToUpper(strings.TrimSpace(fmt.Sprint(visit["clearance_status"])))
-		if status != "AUTHORIZED" && status != "AUTHORIZED_FOR_TODAY" {
-			return nil, &resultadoMCPIncerto{motivo: fmt.Sprintf("a resposta não confirma uma liberação autorizada (clearance_status=%q)", status)}
-		}
-	}
-	return value, nil
+	return normalizarValorMCP(res.Valor, nome != ferramentaCriarVisita)
 }
 
 func NormalizarResultadoMCP(nome string, res *recurso.Resultado) (any, error) {
 	return valorMCP(nome, res)
 }
 
-func normalizarValorMCP(value any) (any, error) {
-	if msg := falhaFuncionalMCP(value); msg != "" {
-		return nil, fmt.Errorf("%s", Corta(msg, 400))
+func normalizarValorMCP(value any, validarFalha bool) (any, error) {
+	if validarFalha {
+		if msg := falhaFuncionalMCP(value); msg != "" {
+			return nil, fmt.Errorf("%s", Corta(msg, 400))
+		}
 	}
 	switch v := value.(type) {
 	case string:
@@ -863,17 +847,17 @@ func normalizarValorMCP(value any) (any, error) {
 		if strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			var decoded any
 			if json.Unmarshal([]byte(t), &decoded) == nil {
-				return normalizarValorMCP(decoded)
+				return normalizarValorMCP(decoded, validarFalha)
 			}
 		}
 		return v, nil
 	case []any:
-		if content, ok, err := valorDoConteudoMCP(v); ok || err != nil {
+		if content, ok, err := valorDoConteudoMCP(v, validarFalha); ok || err != nil {
 			return content, err
 		}
 		out := make([]any, 0, len(v))
 		for _, item := range v {
-			n, err := normalizarValorMCP(item)
+			n, err := normalizarValorMCP(item, validarFalha)
 			if err != nil {
 				return nil, err
 			}
@@ -882,23 +866,23 @@ func normalizarValorMCP(value any) (any, error) {
 		return out, nil
 	case map[string]any:
 		if content, ok := v["structuredContent"]; ok {
-			return normalizarValorMCP(content)
+			return normalizarValorMCP(content, validarFalha)
 		}
 		if content, ok := v["content"]; ok {
 			switch c := content.(type) {
 			case []any:
-				if result, ok, err := valorDoConteudoMCP(c); ok || err != nil {
+				if result, ok, err := valorDoConteudoMCP(c, validarFalha); ok || err != nil {
 					return result, err
 				}
 			case string:
-				return normalizarValorMCP(c)
+				return normalizarValorMCP(c, validarFalha)
 			}
 		}
 		if result, ok := v["result"]; ok {
-			return normalizarValorMCP(result)
+			return normalizarValorMCP(result, validarFalha)
 		}
 		if data, ok := v["data"]; ok {
-			return normalizarValorMCP(data)
+			return normalizarValorMCP(data, validarFalha)
 		}
 		return v, nil
 	default:
@@ -906,7 +890,7 @@ func normalizarValorMCP(value any) (any, error) {
 	}
 }
 
-func valorDoConteudoMCP(content []any) (any, bool, error) {
+func valorDoConteudoMCP(content []any, validarFalha bool) (any, bool, error) {
 	var texts []string
 	for _, item := range content {
 		m, ok := item.(map[string]any)
@@ -923,7 +907,7 @@ func valorDoConteudoMCP(content []any) (any, bool, error) {
 	joined := strings.Join(texts, "\n")
 	var decoded any
 	if json.Unmarshal([]byte(joined), &decoded) == nil {
-		value, err := normalizarValorMCP(decoded)
+		value, err := normalizarValorMCP(decoded, validarFalha)
 		return value, true, err
 	}
 	return joined, true, nil

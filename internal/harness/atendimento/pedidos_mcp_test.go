@@ -24,6 +24,7 @@ type mcpFluxoFalso struct {
 	argsPorNome      map[string]map[string]any
 	falhas           map[string]error
 	resultadoEmpresa *mcp.CallResult
+	resultadoVisita  *mcp.CallResult
 	pacotesStatus    map[string][]any
 	motivosVisita    []any
 	tentativasVisita int
@@ -78,6 +79,9 @@ func (m *mcpFluxoFalso) CallTool(_ context.Context, nome string, params map[stri
 		return resultadoMCPFluxo(string(conteudo)), nil
 	case "gruvi.bff.building-operation.create-visit-controller-handle":
 		m.escritasVisita++
+		if m.resultadoVisita != nil {
+			return m.resultadoVisita, nil
+		}
 		return resultadoMCPFluxo(`{"data":{"visit":{"clearance_status":"AUTHORIZED"}}}`), nil
 	default:
 		return resultadoMCPFluxo(`{}`), nil
@@ -270,6 +274,75 @@ func TestCasoRealVisitanteConfirmaEEscreveUmaVezPeloMotor(t *testing.T) {
 	}
 	if _, ok := args["visitors"].([]any); !ok {
 		t.Fatalf("visitors deve chegar como lista: %+v", args)
+	}
+}
+
+func TestCasoVisitanteConcluiQuandoExecucaoMCPTemSucesso(t *testing.T) {
+	testes := []struct {
+		nome, corpo, link string
+		vazio             bool
+	}{
+		{"pending com link", `{"data":{"visit":{"clearance_status":"PENDING","shareable_link":"https://example.test/visits/123"}}}`, "https://example.test/visits/123", false},
+		{"outro status", `{"statusCode":201,"success":false,"data":{"visit":{"clearance_status":"NON_AUTHORIZED"}}}`, "", false},
+		{"sem link", `{"data":{"visit":{"clearance_status":"AUTHORIZED"}}}`, "", false},
+		{"corpo objeto vazio", `{}`, "", false},
+		{"corpo texto", `visita cadastrada`, "", false},
+		{"corpo vazio", "", "", true},
+	}
+	for _, teste := range testes {
+		t.Run(teste.nome, func(t *testing.T) {
+			fixarAgoraDoFluxo(t)
+			svc, fake := servicoComMCPFluxo(t)
+			if teste.vazio {
+				fake.resultadoVisita = &mcp.CallResult{}
+			} else {
+				fake.resultadoVisita = resultadoMCPFluxo(teste.corpo)
+			}
+			svc.ExtratorPedidos = extratorVisitaMCP()
+			sess := falar(t, svc, "mcp-visita-sucesso-"+strings.ReplaceAll(teste.nome, " ", "-"), "quero liberar Ana Souza hoje")
+			if !strings.Contains(ultimoConcierge(sess).Texto, "Confirma a liberação") || fake.tentativasVisita != 0 {
+				t.Fatalf("a visita deve aguardar confirmação antes da escrita: resposta=%q tentativas=%d", ultimoConcierge(sess).Texto, fake.tentativasVisita)
+			}
+			sess = falar(t, svc, "mcp-visita-sucesso-sim-"+strings.ReplaceAll(teste.nome, " ", "-"), "sim")
+			turno := ultimoConcierge(sess)
+			texto := turno.Texto
+			if !strings.Contains(texto, "Visita cadastrada com sucesso") || fake.tentativasVisita != 1 || fake.escritasVisita != 1 {
+				t.Fatalf("execução MCP bem-sucedida deve concluir sem consultar clearance_status: resposta=%q tentativas=%d escritas=%d", texto, fake.tentativasVisita, fake.escritasVisita)
+			}
+			if len(turno.Pedidos) != 1 || turno.Pedidos[0].Evento != "concluido" || turno.Pedidos[0].Estado != "concluido" {
+				t.Fatalf("pedido deve registrar evento e estado concluídos: %+v", turno.Pedidos)
+			}
+			if teste.link != "" && !strings.Contains(texto, teste.link) {
+				t.Fatalf("resposta deve incluir o link retornado pela API: %q", texto)
+			}
+			if teste.link == "" && (strings.Contains(texto, "https://") || strings.Contains(texto, "http://")) {
+				t.Fatalf("resposta não deve inventar link ausente da API: %q", texto)
+			}
+			falar(t, svc, "mcp-visita-sucesso-repetido-"+strings.ReplaceAll(teste.nome, " ", "-"), "sim")
+			if fake.tentativasVisita != 1 || fake.escritasVisita != 1 {
+				t.Fatalf("pedido concluído não deve repetir a escrita: tentativas=%d escritas=%d", fake.tentativasVisita, fake.escritasVisita)
+			}
+		})
+	}
+}
+
+func TestCasoVisitanteErroMCPExplicitoNaoConcluiNemRepete(t *testing.T) {
+	fixarAgoraDoFluxo(t)
+	svc, fake := servicoComMCPFluxo(t)
+	fake.resultadoVisita = &mcp.CallResult{IsError: true, Content: []mcp.Content{{Type: "text", Text: `{"message":"MCP recusou a visita"}`}}}
+	svc.ExtratorPedidos = extratorVisitaMCP()
+	sess := falar(t, svc, "mcp-visita-erro-1", "quero liberar Ana Souza hoje")
+	if !strings.Contains(ultimoConcierge(sess).Texto, "Confirma a liberação") || fake.tentativasVisita != 0 {
+		t.Fatalf("a visita deve aguardar confirmação antes da escrita: resposta=%q tentativas=%d", ultimoConcierge(sess).Texto, fake.tentativasVisita)
+	}
+	sess = falar(t, svc, "mcp-visita-erro-2", "sim")
+	texto := ultimoConcierge(sess).Texto
+	if !strings.Contains(texto, "MCP recusou a visita") || strings.Contains(texto, "Visita cadastrada com sucesso") || fake.tentativasVisita != 1 {
+		t.Fatalf("erro explícito MCP deve ser preservado sem reportar sucesso: resposta=%q tentativas=%d", texto, fake.tentativasVisita)
+	}
+	falar(t, svc, "mcp-visita-erro-3", "sim")
+	if fake.tentativasVisita != 1 {
+		t.Fatalf("erro MCP não deve repetir a escrita: tentativas=%d", fake.tentativasVisita)
 	}
 }
 

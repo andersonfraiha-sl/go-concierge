@@ -98,6 +98,5 @@ steps:
           mobile_number: "$visitante_telefone"
     save_as: liberacao
 output: |-
-  Prontinho! O {{.visitante_nome}} já está liberado para {{dateLabel .data_visita}} na unidade {{.unidade_label}}.
-  {{if .liberacao.visit.shareable_link}}Ele pode usar este link para fazer o cadastro e acessar o condomínio: {{.liberacao.visit.shareable_link}}
-  Compartilhe esta mensagem com sua visita para facilitar o acesso.{{end}}
+  Prontinho! Visita cadastrada com sucesso para {{.visitante_nome}}, {{dateLabel .data_visita}}, na unidade {{.unidade_label}}.
+  {{with campo .liberacao "visit" "shareable_link"}}Compartilhe este link com o visitante para concluir o cadastro: {{.}}{{end}}

@@ -510,7 +510,7 @@ func (ct *Contrato) Vars(p *Pedido) map[string]any {
 
 // Render aplica um template do caso.yaml ({{.area_label}}, {{.reserva.protocolo}}).
 func Render(texto string, vars map[string]any) (string, error) {
-	tpl, err := template.New("t").Option("missingkey=zero").Funcs(template.FuncMap{"dateTime": DataHoraRelativa, "dateLabel": rotuloDataVisita}).Parse(texto)
+	tpl, err := template.New("t").Option("missingkey=zero").Funcs(template.FuncMap{"dateTime": DataHoraRelativa, "dateLabel": rotuloDataVisita, "campo": campoDoResultado}).Parse(texto)
 	if err != nil {
 		return "", err
 	}
@@ -519,6 +519,17 @@ func Render(texto string, vars map[string]any) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(strings.ReplaceAll(b.String(), "<no value>", "")), nil
+}
+
+func campoDoResultado(valor any, caminho ...string) any {
+	for _, nome := range caminho {
+		objeto, ok := valor.(map[string]any)
+		if !ok {
+			return nil
+		}
+		valor = objeto[nome]
+	}
+	return valor
 }
 
 // ParamsDe monta os parâmetros de um recurso a partir de `with`: "{{.x}}" renderiza,
