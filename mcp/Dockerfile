@@ -1,5 +1,5 @@
 # Servidor MCP oficial da entrega (Capability Views): transforma as OpenAPIs do BFF do
-# Gruvi (building-operation.json e mobile.json) em tools MCP em /mcp/gruvi/bff, com
+# Gruvi (building-operation.json) em tools MCP em /mcp/gruvi/bff, com
 # autenticação request_bearer (token B2C do Keycloak repassado ao BFF).
 FROM node:26-alpine
 WORKDIR /app

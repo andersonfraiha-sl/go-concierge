@@ -1,0 +1,121 @@
+{
+  "fluxo": {
+    "blocos": [
+      {
+        "id": "b1",
+        "tipo": "buscar_dados",
+        "recurso": "gruvi.bff.building-operation.get-company-by-document-controller-handle",
+        "guardarEm": "condominio"
+      },
+      {
+        "id": "b2",
+        "tipo": "reaproveitar",
+        "de": "condominio",
+        "rotulo": "unit",
+        "valor": "id_fastpass",
+        "pergunta": "Deseja reutilizar a unidade {{.reuso_label}}?",
+        "campos": [
+          "unidade"
+        ],
+        "confirmacao": "reutilizar_unidade"
+      },
+      {
+        "id": "b3",
+        "tipo": "pedir_escolha",
+        "param": "unidade",
+        "titulo": "Unidade",
+        "de": "condominio",
+        "rotulo": "unit",
+        "valor": "id_fastpass",
+        "pergunta": "De qual unidade?",
+        "seVazio": "A consulta de encomendas não está disponível para as unidades retornadas.",
+        "extra": {
+          "strict": true
+        }
+      },
+      {
+        "id": "b4",
+        "tipo": "perguntar",
+        "campos": [
+          "status"
+        ]
+      },
+      {
+        "id": "b5",
+        "tipo": "buscar_dados",
+        "recurso": "gruvi.bff.building-operation.fetch-unit-packages-controller-handle",
+        "com": [
+          {
+            "campo": "unitId",
+            "valor": "$unidade"
+          },
+          {
+            "campo": "filter_status",
+            "valor": "{{if .status}}{{.status}}{{else}}waiting{{end}}"
+          }
+        ],
+        "guardarEm": "encomendas"
+      },
+      {
+        "id": "responder",
+        "tipo": "responder",
+        "texto": "{{if .encomendas}}Encomendas {{if eq .status \"delivered\"}}entregues{{else if eq .status \"canceled\"}}canceladas{{else}}aguardando retirada{{end}} ({{.unidade_label}}):\n{{range .encomendas}}• {{if .description}}{{.description}}{{else if .package_size}}{{.package_size}}{{else}}Encomenda{{end}}{{if .tracking_code}} ({{.tracking_code}}){{end}}\n{{end}}{{else}}Não há encomendas {{if eq .status \"delivered\"}}entregues{{else if eq .status \"canceled\"}}canceladas{{else}}aguardando retirada{{end}} para {{.unidade_label}}.{{end}}"
+      }
+    ],
+    "informacoes": [
+      {
+        "nome": "reutilizar_unidade",
+        "titulo": "Reutilizar unidade",
+        "pergunta": "Deseja reutilizar a unidade anterior?",
+        "tipo": "select",
+        "opcoes": [
+          {
+            "valor": "sim",
+            "rotulo": "sim"
+          },
+          {
+            "valor": "nao",
+            "rotulo": "não"
+          }
+        ]
+      },
+      {
+        "nome": "status",
+        "titulo": "Status da encomenda",
+        "tipo": "select",
+        "opcoes": [
+          {
+            "valor": "waiting",
+            "rotulo": "aguardando retirada"
+          },
+          {
+            "valor": "delivered",
+            "rotulo": "entregue"
+          },
+          {
+            "valor": "canceled",
+            "rotulo": "cancelada"
+          }
+        ],
+        "extra": {
+          "required": false
+        }
+      }
+    ]
+  },
+  "versao": "7b1e9df5c37705de",
+  "problemas": [
+    {
+      "blocoId": "b1",
+      "codigo": "FERRAMENTA_DESCONHECIDA",
+      "nivel": "aviso",
+      "mensagem": "Esta ferramenta não está no catálogo agora; o Studio deduziu pelo nome se ela grava no sistema."
+    },
+    {
+      "blocoId": "b5",
+      "codigo": "FERRAMENTA_DESCONHECIDA",
+      "nivel": "aviso",
+      "mensagem": "Esta ferramenta não está no catálogo agora; o Studio deduziu pelo nome se ela grava no sistema."
+    }
+  ]
+}
