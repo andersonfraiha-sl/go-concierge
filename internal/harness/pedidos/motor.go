@@ -226,11 +226,11 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 			}
 			valoresMudaram := false
 			if p.Confirmacao != nil && len(p.Confirmacao.Valores) > 0 {
-				var anteriores bytes.Buffer
-				if err := json.Compact(&anteriores, p.Confirmacao.Valores); err != nil {
+				iguais, err := p.Confirmacao.MesmosValores(valores)
+				if err != nil {
 					return Falha(p, "valores anteriores da confirmação: "+err.Error())
 				}
-				valoresMudaram = !bytes.Equal(anteriores.Bytes(), valores)
+				valoresMudaram = !iguais
 			}
 			texto = textoEmConfirmacao(p, texto, valoresMudaram)
 			if p.Confirmacao != nil && p.Confirmacao.Resposta != "nao" &&
@@ -306,6 +306,28 @@ func preverEscrita(ctx context.Context, ct *Contrato, p *Pedido, amb Ambiente) P
 }
 
 func (p *Pedido) confirmado() bool { return p.Confirmacao != nil && p.Confirmacao.Resposta == "sim" }
+
+func (c *Confirmacao) MesmosValores(valores json.RawMessage) (bool, error) {
+	ler := func(dados json.RawMessage) (any, error) {
+		if !json.Valid(dados) {
+			return nil, errors.New("JSON inválido")
+		}
+		decoder := json.NewDecoder(bytes.NewReader(dados))
+		decoder.UseNumber()
+		var v any
+		err := decoder.Decode(&v)
+		return v, err
+	}
+	anteriores, err := ler(c.Valores)
+	if err != nil {
+		return false, err
+	}
+	atuais, err := ler(valores)
+	if err != nil {
+		return false, err
+	}
+	return reflect.DeepEqual(anteriores, atuais), nil
+}
 
 // perguntarPelosGanchos põe a pergunta dos ganchos no lugar da confirmação: a do caso (se
 // houve) já foi respondida, e o pedido espera o morador responder esta. O sim dele refaz a
