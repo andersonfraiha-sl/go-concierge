@@ -244,6 +244,15 @@ func (s *Slot) Validar(v any, opcoes []Opcao) (valor any, rotulo string, motivo 
 		if len(ops) == 0 {
 			ops = s.Opcoes
 		}
+		if b, ok := v.(bool); ok && s.Tipo == "select" && len(ops) == 2 {
+			primeira, segunda := ops[0].Valor, ops[1].Valor
+			if (primeira == "sim" && segunda == "nao") || (primeira == "nao" && segunda == "sim") {
+				texto = "nao"
+				if b {
+					texto = "sim"
+				}
+			}
+		}
 		if o, ok := casarOpcao(texto, ops); ok {
 			return o.Valor, o.Rotulo, ""
 		}

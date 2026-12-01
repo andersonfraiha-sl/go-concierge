@@ -57,8 +57,10 @@ Regras:
   aluguel e IPTU também não são boleto nem documentos: vão em restante;
 - se existe um pedido ABERTO do mesmo caso, use o protocolo dele (não abra outro) e ponha em
   valores só o que a mensagem traz; a resposta a uma pergunta em aberto vai no slot da pergunta;
-- valores: use o nome EXATO do slot; datas em AAAA-MM-DD (hoje é %s, amanhã é %s); opções pelo valor ou rótulo;
-  listas como array; sim/não como true/false; NUNCA invente valor que o morador não disse nesta
+- valores: use o nome EXATO do slot; datas em AAAA-MM-DD (hoje é %s, amanhã é %s); para select,
+  devolva o valor textual da opção (ex.: "sim" ou "nao" quando essas forem as opções).
+  Use true/false para checkbox sem opções e arrays para listas ou checkbox com opções.
+  NUNCA invente valor que o morador não disse nesta
   mensagem (nem a partir do histórico, nem "o mais provável"); na dúvida, deixe de fora;
 - pedidos recorrentes de liberação de visitante não cabem neste caso: não abra pedido e deixe a
   mensagem em restante para encaminhamento ao app Gruvi;
