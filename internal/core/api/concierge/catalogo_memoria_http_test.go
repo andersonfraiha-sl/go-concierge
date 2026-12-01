@@ -33,12 +33,13 @@ import (
 	catalogoruntime "go-concierge/internal/harness/catalogo"
 	admin "go-concierge/internal/harness/configuracao"
 	"go-concierge/internal/harness/pedidos"
+	"go-concierge/internal/testutil/semente"
 )
 
 func ambienteCatalogoPostgres(t *testing.T) (ambienteRotas, *catalogo.Postgres) {
 	t.Helper()
 	b := bancotest.Novo(t)
-	cat, err := abrirCatalogo(filepath.Join("..", "..", "..", "..", "okf"), b)
+	cat, err := abrirCatalogo(semente.Copiar(t), b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func ambienteCatalogoPostgres(t *testing.T) (ambienteRotas, *catalogo.Postgres) 
 
 func TestStudioZipEPersistenciaDosRecursosNexus(t *testing.T) {
 	amb, pg := ambienteCatalogoPostgres(t)
-	zipOriginal := requisicaoCatalogo(amb, http.MethodGet, "/api/agentes/exportar?agente="+relMudanca, nil)
+	zipOriginal := requisicaoCatalogo(amb, http.MethodGet, "/api/agentes/exportar?agente="+relVisitante, nil)
 	if zipOriginal.Code != http.StatusOK {
 		t.Fatalf("exportar: %d %s", zipOriginal.Code, zipOriginal.Body.String())
 	}
@@ -92,11 +93,11 @@ func TestStudioZipEPersistenciaDosRecursosNexus(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	res := requisicaoCatalogo(amb, http.MethodPost, "/api/agentes/importar?caminho="+relMudanca, novo.Bytes())
+	res := requisicaoCatalogo(amb, http.MethodPost, "/api/agentes/importar?caminho="+relVisitante, novo.Bytes())
 	if res.Code != http.StatusOK {
 		t.Fatalf("importar: %d %s", res.Code, res.Body.String())
 	}
-	res = requisicaoCatalogo(amb, http.MethodGet, "/api/arquivo?agente="+relMudanca+"&caminho=knowledge/importado.md", nil)
+	res = requisicaoCatalogo(amb, http.MethodGet, "/api/arquivo?agente="+relVisitante+"&caminho=knowledge/importado.md", nil)
 	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "conteúdo importado") {
 		t.Fatalf("arquivo importado: %d %s", res.Code, res.Body.String())
 	}
@@ -169,11 +170,11 @@ func TestEdicaoStudioNaoAlteraRetratoDeExecucaoJaCarregado(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	antes, err := anterior.LerArquivo(relMudanca, "caso.yaml")
+	antes, err := anterior.LerArquivo(relVisitante, "caso.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := requisicaoCatalogo(amb, http.MethodGet, "/api/skills/agendar-mudanca", nil)
+	res := requisicaoCatalogo(amb, http.MethodGet, "/api/skills/liberacao-visitante", nil)
 	if res.Code != 200 {
 		t.Fatal(res.Body.String())
 	}
@@ -186,11 +187,11 @@ func TestEdicaoStudioNaoAlteraRetratoDeExecucaoJaCarregado(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res = requisicaoCatalogo(amb, http.MethodPut, "/api/skills/agendar-mudanca/textos", corpo)
+	res = requisicaoCatalogo(amb, http.MethodPut, "/api/skills/liberacao-visitante/textos", corpo)
 	if res.Code != 200 {
 		t.Fatalf("editar: %d %s", res.Code, res.Body.String())
 	}
-	antigo, err := anterior.LerArquivo(relMudanca, "caso.yaml")
+	antigo, err := anterior.LerArquivo(relVisitante, "caso.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +202,7 @@ func TestEdicaoStudioNaoAlteraRetratoDeExecucaoJaCarregado(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	atual, err := proximo.LerArquivo(relMudanca, "caso.yaml")
+	atual, err := proximo.LerArquivo(relVisitante, "caso.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +222,7 @@ func requisicaoCatalogo(amb ambienteRotas, metodo, rota string, corpo []byte) *h
 
 func TestBootCatalogoSemeiaEReabreSemSementeNemCopia(t *testing.T) {
 	db := bancotest.Novo(t)
-	semente := filepath.Join("..", "..", "..", "..", "okf")
+	semente := filepath.Join("..", "..", "..", "..", "seeds", "catalogo")
 	primeiro, err := abrirCatalogo(semente, db)
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +249,7 @@ func TestBootCatalogoSemeiaEReabreSemSementeNemCopia(t *testing.T) {
 
 func TestStudioPostgresSalvaReabreExportaEReinicia(t *testing.T) {
 	amb, pg := ambienteCatalogoPostgres(t)
-	rota := "/api/skills/agendar-mudanca"
+	rota := "/api/skills/liberacao-visitante"
 	w := requisicaoCatalogo(amb, http.MethodGet, rota, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("leitura %d: %s", w.Code, w.Body.String())
@@ -270,7 +271,7 @@ func TestStudioPostgresSalvaReabreExportaEReinicia(t *testing.T) {
 	if w.Code != 200 || !bytes.Contains(w.Body.Bytes(), []byte(lido.Textos.Resumo)) {
 		t.Fatalf("reabrir %d: %s", w.Code, w.Body.String())
 	}
-	w = requisicaoCatalogo(amb, http.MethodGet, "/api/agentes/exportar?agente="+relMudanca, nil)
+	w = requisicaoCatalogo(amb, http.MethodGet, "/api/agentes/exportar?agente="+relVisitante, nil)
 	if w.Code != 200 {
 		t.Fatalf("exportar %d: %s", w.Code, w.Body.String())
 	}
@@ -305,7 +306,7 @@ func TestStudioPostgresSalvaReabreExportaEReinicia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	textos, _, err := cat.LerTextos(relMudanca)
+	textos, _, err := cat.LerTextos(relVisitante)
 	if err != nil || textos.Resumo != lido.Textos.Resumo {
 		t.Fatalf("após reinício: %+v, %v", textos, err)
 	}
@@ -347,25 +348,25 @@ func TestLotesPostgresValidamContraErrosPreexistentes(t *testing.T) {
 
 func TestPermissoesEAlcanceDoCatalogoPostgres(t *testing.T) {
 	amb, _ := ambienteCatalogoPostgres(t)
-	antes := amb.pedir(t, "admin", http.MethodGet, "/api/skills/agendar-mudanca", "")
+	antes := amb.pedir(t, "admin", http.MethodGet, "/api/skills/liberacao-visitante", "")
 	if antes.Code != http.StatusOK {
 		t.Fatalf("leitura do admin: %d %s", antes.Code, antes.Body.String())
 	}
-	leitor := amb.pedir(t, "gestor-a", http.MethodGet, "/api/skills/agendar-mudanca", "")
+	leitor := amb.pedir(t, "gestor-a", http.MethodGet, "/api/skills/liberacao-visitante", "")
 	if leitor.Code != http.StatusOK {
 		t.Fatalf("leitura do gestor: %d %s", leitor.Code, leitor.Body.String())
 	}
 	for _, rota := range []struct{ metodo, caminho, corpo string }{
 		{http.MethodPost, "/api/skills", `{"nome":"nao-criar","titulo":"Não criar"}`},
-		{http.MethodPut, "/api/skills/agendar-mudanca/textos", `{}`},
-		{http.MethodDelete, "/api/skills/agendar-mudanca", ""},
+		{http.MethodPut, "/api/skills/liberacao-visitante/textos", `{}`},
+		{http.MethodDelete, "/api/skills/liberacao-visitante", ""},
 	} {
 		res := amb.pedir(t, "gestor-a", rota.metodo, rota.caminho, rota.corpo)
 		if res.Code != http.StatusForbidden {
 			t.Fatalf("%s %s: %d %s", rota.metodo, rota.caminho, res.Code, res.Body.String())
 		}
 	}
-	depois := amb.pedir(t, "admin", http.MethodGet, "/api/skills/agendar-mudanca", "")
+	depois := amb.pedir(t, "admin", http.MethodGet, "/api/skills/liberacao-visitante", "")
 	if depois.Code != http.StatusOK || !bytes.Equal(antes.Body.Bytes(), depois.Body.Bytes()) {
 		t.Fatal("pedido sem permissão alterou catálogo")
 	}
@@ -414,11 +415,11 @@ func TestOperacoesDeSkillEFluxoPelaAPIComPostgres(t *testing.T) {
 	if res.Code != http.StatusCreated {
 		t.Fatalf("criar: %d %s", res.Code, res.Body.String())
 	}
-	res = requisicaoCatalogo(amb, http.MethodPost, "/api/skills/agendar-mudanca/duplicar", []byte(`{"nome":"mudanca-copia","titulo":"Mudança cópia"}`))
+	res = requisicaoCatalogo(amb, http.MethodPost, "/api/skills/liberacao-visitante/duplicar", []byte(`{"nome":"visitante-copia","titulo":"Visitante cópia"}`))
 	if res.Code != http.StatusCreated {
 		t.Fatalf("duplicar: %d %s", res.Code, res.Body.String())
 	}
-	res = requisicaoCatalogo(amb, http.MethodGet, "/api/skills/agendar-mudanca/fluxo", nil)
+	res = requisicaoCatalogo(amb, http.MethodGet, "/api/skills/liberacao-visitante/fluxo", nil)
 	if res.Code != 200 {
 		t.Fatalf("ler fluxo: %d %s", res.Code, res.Body.String())
 	}
@@ -441,15 +442,15 @@ func TestOperacoesDeSkillEFluxoPelaAPIComPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res = requisicaoCatalogo(amb, http.MethodPut, "/api/skills/agendar-mudanca/fluxo", corpo)
+	res = requisicaoCatalogo(amb, http.MethodPut, "/api/skills/liberacao-visitante/fluxo", corpo)
 	if res.Code != 200 {
 		t.Fatalf("salvar fluxo: %d %s", res.Code, res.Body.String())
 	}
-	res = requisicaoCatalogo(amb, http.MethodGet, "/api/skills/agendar-mudanca/fluxo", nil)
+	res = requisicaoCatalogo(amb, http.MethodGet, "/api/skills/liberacao-visitante/fluxo", nil)
 	if res.Code != 200 || !strings.Contains(res.Body.String(), "Confirma a alteração?") {
 		t.Fatalf("reler fluxo: %d %s", res.Code, res.Body.String())
 	}
-	for _, nome := range []string{"nova-skill", "mudanca-copia"} {
+	for _, nome := range []string{"nova-skill", "visitante-copia"} {
 		res = requisicaoCatalogo(amb, http.MethodDelete, "/api/skills/"+nome, nil)
 		if res.Code != http.StatusNoContent {
 			t.Fatalf("excluir %s: %d %s", nome, res.Code, res.Body.String())
@@ -558,7 +559,7 @@ func TestSkillAbreESalvaComCatalogoMaiorQueLimiteDoTransporte(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = servidor.Fechar(context.Background()) })
 	amb.s.catalogoStudio.banco = servidor.Catalogo()
-	rota := "/api/skills/agendar-mudanca"
+	rota := "/api/skills/liberacao-visitante"
 	res := requisicaoCatalogo(amb, http.MethodGet, rota, nil)
 	if res.Code != http.StatusOK {
 		t.Fatalf("abrir: %d %s", res.Code, res.Body.String())
@@ -588,11 +589,27 @@ func TestSkillAbreESalvaComCatalogoMaiorQueLimiteDoTransporte(t *testing.T) {
 
 func TestFluxoNaoUsaClassificacaoAnteriorARecursoConcorrente(t *testing.T) {
 	amb, _ := ambienteCatalogoPostgres(t)
-	res := requisicaoCatalogo(amb, http.MethodGet, "/api/skills/agendar-mudanca/fluxo", nil)
+	res := requisicaoCatalogo(amb, http.MethodGet, "/api/skills/liberacao-visitante/fluxo", nil)
 	if res.Code != 200 {
 		t.Fatalf("ler fluxo: %d %s", res.Code, res.Body.String())
 	}
 	var lido okf.FluxoLido
+	if err := json.Unmarshal(res.Body.Bytes(), &lido); err != nil {
+		t.Fatal(err)
+	}
+	lido.Fluxo.Blocos[0].Recurso = "unidades.listar"
+	preparo, err := json.Marshal(fluxoParaGravar{Versao: lido.Versao, Fluxo: lido.Fluxo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = requisicaoCatalogo(amb, http.MethodPut, "/api/skills/liberacao-visitante/fluxo", preparo)
+	if res.Code != http.StatusOK {
+		t.Fatalf("preparar recurso no fluxo: %d %s", res.Code, res.Body.String())
+	}
+	res = requisicaoCatalogo(amb, http.MethodGet, "/api/skills/liberacao-visitante/fluxo", nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("reler fluxo: %d %s", res.Code, res.Body.String())
+	}
 	if err := json.Unmarshal(res.Body.Bytes(), &lido); err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +642,7 @@ func TestFluxoNaoUsaClassificacaoAnteriorARecursoConcorrente(t *testing.T) {
 	}
 	resultado := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		resultado <- requisicaoCatalogo(amb, http.MethodPut, "/api/skills/agendar-mudanca/fluxo", corpoFluxo)
+		resultado <- requisicaoCatalogo(amb, http.MethodPut, "/api/skills/liberacao-visitante/fluxo", corpoFluxo)
 	}()
 	select {
 	case <-pronto:
@@ -645,7 +662,7 @@ func TestFluxoNaoUsaClassificacaoAnteriorARecursoConcorrente(t *testing.T) {
 	if res.Code != http.StatusConflict {
 		t.Fatalf("fluxo com versão anterior: %d %s", res.Code, res.Body.String())
 	}
-	atual := requisicaoCatalogo(amb, http.MethodGet, "/api/skills/agendar-mudanca/fluxo", nil)
+	atual := requisicaoCatalogo(amb, http.MethodGet, "/api/skills/liberacao-visitante/fluxo", nil)
 	if atual.Code != 200 {
 		t.Fatalf("reler: %d %s", atual.Code, atual.Body.String())
 	}
@@ -676,7 +693,7 @@ func (c canalParaPedido) PorID(_ context.Context, empresa string, id uuid.UUID) 
 	return c.canal, nil
 }
 func (c canalParaPedido) Casos(context.Context, canais.Canal) ([]canais.Caso, error) {
-	return []canais.Caso{{ID: "reserva_area_comum", Habilitado: true, Padrao: true}}, nil
+	return []canais.Caso{{ID: "liberacao_visitante", Habilitado: true, Padrao: true}}, nil
 }
 
 func TestEdicaoStudioAtualizaCarteiraEPreenchimentoNoMesmoProcesso(t *testing.T) {
@@ -706,7 +723,7 @@ func TestEdicaoStudioAtualizaCarteiraEPreenchimentoNoMesmoProcesso(t *testing.T)
 	if err := storeSessoes.Salvar(ctx, atende.RegistroSessao{ID: "sessao-teste", CompanyID: "empresa", ChannelID: canal.ID, CondoID: &condo, Connector: origem.Conector, Protocolo: "protocolo-teste", UserPhone: telefone, AtualizadaEm: agora, Dados: dadosSessao}); err != nil {
 		t.Fatal(err)
 	}
-	pasta, err := amb.s.cat.ResolveAgente(relConcierge + "/agentes/reserva-area-comum")
+	pasta, err := amb.s.cat.ResolveAgente(relConcierge + "/agentes/liberacao-visitante")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +736,7 @@ func TestEdicaoStudioAtualizaCarteiraEPreenchimentoNoMesmoProcesso(t *testing.T)
 		t.Fatal(err)
 	}
 	carteira := pedidos.Carteira{CompanyID: "empresa", Telefone: telefone}
-	pedido := carteira.Novo(contrato, "reserva-area-comum", condo, pedidos.Origem{})
+	pedido := carteira.Novo(contrato, "liberacao-visitante", condo, pedidos.Origem{})
 	storePedidos := pedidos.NovoFake()
 	if err := storePedidos.Gravar(ctx, contato, carteira); err != nil {
 		t.Fatal(err)
@@ -733,13 +750,13 @@ func TestEdicaoStudioAtualizaCarteiraEPreenchimentoNoMesmoProcesso(t *testing.T)
 	amb.s.atende.Config = harness.Config{Mock: true, Env: func(string) string { return "" }}
 	amb.s.outbox = &atende.Outbox{}
 	amb.s.atende.Sender = amb.s.outbox
-	caso, err := amb.s.cat.LerArquivo(relConcierge+"/agentes/reserva-area-comum", "caso.yaml")
+	caso, err := amb.s.cat.LerArquivo(relConcierge+"/agentes/liberacao-visitante", "caso.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	alterado := strings.Replace(string(caso), "params:\n", "params:\n  - name: observacao\n    title: Observação atualizada\n    ask: Qual observação?\n", 1)
-	alterado = strings.Replace(alterado, "- collect: [data]", "- collect: [data, observacao]", 1)
-	corpo, err := json.Marshal(map[string]string{"agente": relConcierge + "/agentes/reserva-area-comum", "caminho": "caso.yaml", "conteudo": alterado})
+	alterado = strings.Replace(alterado, "- collect: [visitante_nome, visitante_telefone, data_visita, categoria_motivo]", "- collect: [visitante_nome, visitante_telefone, data_visita, categoria_motivo, observacao]", 1)
+	corpo, err := json.Marshal(map[string]string{"agente": relConcierge + "/agentes/liberacao-visitante", "caminho": "caso.yaml", "conteudo": alterado})
 	if err != nil {
 		t.Fatal(err)
 	}

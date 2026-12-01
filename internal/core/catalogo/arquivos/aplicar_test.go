@@ -133,8 +133,8 @@ func TestAplicarArquivosGravaAlteraERemoveEPersisteUmaVez(t *testing.T) {
 	persistencias := 0
 	c.Persistir = func() error { persistencias++; return nil }
 	existente := relConcierge + "/persona.md"
-	removido := relMudanca + "/temporario/vazio.yaml"
-	if err := os.MkdirAll(filepath.Join(c.Root, filepath.FromSlash(relMudanca), "temporario"), 0o755); err != nil {
+	removido := relVisitante + "/temporario/vazio.yaml"
+	if err := os.MkdirAll(filepath.Join(c.Root, filepath.FromSlash(relVisitante), "temporario"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(c.Root, filepath.FromSlash(removido)), []byte("a: 1\n"), 0o644); err != nil {
@@ -170,7 +170,7 @@ func TestAplicarArquivosGravaAlteraERemoveEPersisteUmaVez(t *testing.T) {
 	if _, existe := lerNoDisco(t, c, removido); existe {
 		t.Error("arquivo removido continua no disco")
 	}
-	if dirExists(filepath.Join(c.Root, filepath.FromSlash(relMudanca), "temporario")) {
+	if dirExists(filepath.Join(c.Root, filepath.FromSlash(relVisitante), "temporario")) {
 		t.Error("pasta que ficou vazia com a remoção continua no disco")
 	}
 }
@@ -204,7 +204,7 @@ func TestAplicarArquivosQueQuebraOCatalogoDevolveOsProblemasENaoMudaNada(t *test
 	}{
 		{
 			"yaml quebrado num agente existente",
-			[]ArquivoBruto{bruto(relMudanca+"/agent.yaml", yamlQuebrado), bruto(relConcierge+"/knowledge/ok.md", "x")},
+			[]ArquivoBruto{bruto(relVisitante+"/agent.yaml", yamlQuebrado), bruto(relConcierge+"/knowledge/ok.md", "x")},
 			[]string{relConcierge + "/persona.md"},
 		},
 		{
@@ -240,7 +240,7 @@ func TestAplicarArquivosQueQuebraOCatalogoDevolveOsProblemasENaoMudaNada(t *test
 
 func TestAplicarArquivosNaoCulpaOLotePorProblemaQueOCatalogoJaTinha(t *testing.T) {
 	c := catalogoDeTeste(t)
-	if err := os.WriteFile(filepath.Join(c.Root, filepath.FromSlash(relMudanca), "agent.yaml"), []byte(yamlQuebrado), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(c.Root, filepath.FromSlash(relVisitante), "agent.yaml"), []byte(yamlQuebrado), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -275,7 +275,7 @@ func TestAplicarArquivosComFalhaDoGanchoRestauraODisco(t *testing.T) {
 
 			_, err := c.AplicarArquivos(
 				[]ArquivoBruto{bruto(relConcierge+"/persona.md", "# outra\n"), bruto("agentes/pasta-nova/agent.yaml", "nome: pasta-nova\n")},
-				[]string{relMudanca + "/agent.yaml"},
+				[]string{relVisitante + "/agent.yaml"},
 			)
 			for _, quer := range caso.quer {
 				if !errors.Is(err, quer) {

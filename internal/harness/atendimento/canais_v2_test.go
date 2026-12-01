@@ -38,7 +38,7 @@ func TestRuntimeV2RelêCanalConteudoECasosPorTurno(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO channels(id,company_id,condo_id,name,channel_type,provider,endpoint_identifier,external_channel_id,feature_mode,enabled,root_agent,api_key,webhook_secret,config_jsonb,updated_at) VALUES($1,'Nexus-A',$2,'Alpha','WHATSAPP','ATENDE','55119000','tenant','INHERIT',true,'agentes/concierge','segredo-api','segredo-webhook','{"nexus_account_id":"account-externa","gruvi_company_id":"gruvi-externa"}',now())`, channel, alpha)
-	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}

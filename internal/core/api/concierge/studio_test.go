@@ -19,9 +19,10 @@ import (
 
 	okf "go-concierge/internal/core/catalogo/arquivos"
 	atende "go-concierge/internal/harness/atendimento"
+	"go-concierge/internal/testutil/semente"
 )
 
-const skillMudanca = "/api/skills/agendar-mudanca"
+const skillVisitante = "/api/skills/liberacao-visitante"
 
 // pedido é uma chamada à API; corpo recebe o servidor para montar o que depende do estado (a versão atual).
 type pedido struct {
@@ -53,18 +54,18 @@ func TestStudioAPI(t *testing.T) {
 					skill := item.(map[string]any)
 					exigirCampos(t, skill, "nome", "id", "titulo", "descricao", "escrita", "tipo", "recursos", "caminho")
 					nomes = append(nomes, skill["nome"].(string))
-					if skill["nome"] == "agendar-mudanca" && skill["caminho"] != "agentes/concierge/agentes/agendar-mudanca" {
+					if skill["nome"] == "liberacao-visitante" && skill["caminho"] != "agentes/concierge/agentes/liberacao-visitante" {
 						t.Fatalf("caminho = %v", skill["caminho"])
 					}
 				}
-				if !slices.Contains(nomes, "agendar-mudanca") || slices.Contains(nomes, "observador-sessao") {
+				if !slices.Contains(nomes, "liberacao-visitante") || slices.Contains(nomes, "observador-sessao") {
 					t.Fatalf("skills = %v", nomes)
 				}
 			},
 		},
 		{
 			nome:       "le os textos da skill",
-			pedido:     pedido{metodo: "GET", caminho: skillMudanca},
+			pedido:     pedido{metodo: "GET", caminho: skillVisitante},
 			querStatus: 200,
 			conferir: func(t *testing.T, corpo map[string]any) {
 				exigirCampos(t, corpo, "caminho", "textos", "versao")
@@ -73,7 +74,7 @@ func TestStudioAPI(t *testing.T) {
 		},
 		{
 			nome:       "le o fluxo da skill",
-			pedido:     pedido{metodo: "GET", caminho: skillMudanca + "/fluxo"},
+			pedido:     pedido{metodo: "GET", caminho: skillVisitante + "/fluxo"},
 			querStatus: 200,
 			conferir: func(t *testing.T, corpo map[string]any) {
 				exigirCampos(t, corpo, "fluxo", "versao", "problemas")
@@ -82,14 +83,14 @@ func TestStudioAPI(t *testing.T) {
 				blocos := fluxo["blocos"].([]any)
 				ultimo := blocos[len(blocos)-1].(map[string]any)
 				exigirCampos(t, ultimo, "id", "tipo")
-				if len(blocos) != 6 || ultimo["tipo"] != "responder" {
+				if len(blocos) != 10 || ultimo["tipo"] != "responder" {
 					t.Fatalf("blocos = %d, último %v", len(blocos), ultimo["tipo"])
 				}
 			},
 		},
 		{
 			nome: "grava o fluxo na versao atual",
-			pedido: pedido{metodo: "PUT", caminho: skillMudanca + "/fluxo", corpo: func(t *testing.T, h http.Handler) string {
+			pedido: pedido{metodo: "PUT", caminho: skillVisitante + "/fluxo", corpo: func(t *testing.T, h http.Handler) string {
 				lido := lerFluxo(t, h)
 				ultimo := &lido.Fluxo.Blocos[len(lido.Fluxo.Blocos)-1]
 				ultimo.Texto += " Até logo!"
@@ -106,7 +107,7 @@ func TestStudioAPI(t *testing.T) {
 		},
 		{
 			nome: "recusa gravar sem confirmar",
-			pedido: pedido{metodo: "PUT", caminho: skillMudanca + "/fluxo", corpo: func(t *testing.T, h http.Handler) string {
+			pedido: pedido{metodo: "PUT", caminho: skillVisitante + "/fluxo", corpo: func(t *testing.T, h http.Handler) string {
 				lido := lerFluxo(t, h)
 				lido.Fluxo.Blocos = slices.DeleteFunc(lido.Fluxo.Blocos, func(b okf.Bloco) bool { return b.Tipo == okf.BlocoConfirmar })
 				return corpoJSON(t, map[string]any{"versao": lido.Versao, "fluxo": lido.Fluxo})
@@ -123,7 +124,7 @@ func TestStudioAPI(t *testing.T) {
 		},
 		{
 			nome: "recusa fluxo de versao velha",
-			pedido: pedido{metodo: "PUT", caminho: skillMudanca + "/fluxo", corpo: func(t *testing.T, h http.Handler) string {
+			pedido: pedido{metodo: "PUT", caminho: skillVisitante + "/fluxo", corpo: func(t *testing.T, h http.Handler) string {
 				lido := lerFluxo(t, h)
 				return corpoJSON(t, map[string]any{"versao": "0000000000000000", "fluxo": lido.Fluxo})
 			}},
@@ -132,9 +133,9 @@ func TestStudioAPI(t *testing.T) {
 		},
 		{
 			nome: "grava os textos na versao atual",
-			pedido: pedido{metodo: "PUT", caminho: skillMudanca + "/textos", corpo: func(t *testing.T, h http.Handler) string {
+			pedido: pedido{metodo: "PUT", caminho: skillVisitante + "/textos", corpo: func(t *testing.T, h http.Handler) string {
 				lidos := lerTextos(t, h)
-				lidos.Textos.FrasesDeExemplo = append(lidos.Textos.FrasesDeExemplo, "quero marcar a mudança")
+				lidos.Textos.FrasesDeExemplo = append(lidos.Textos.FrasesDeExemplo, "quero liberar uma visita")
 				return corpoJSON(t, lidos)
 			}},
 			querStatus: 200,
@@ -144,7 +145,7 @@ func TestStudioAPI(t *testing.T) {
 		},
 		{
 			nome: "recusa visibilidade invalida",
-			pedido: pedido{metodo: "PUT", caminho: skillMudanca + "/textos", corpo: func(t *testing.T, h http.Handler) string {
+			pedido: pedido{metodo: "PUT", caminho: skillVisitante + "/textos", corpo: func(t *testing.T, h http.Handler) string {
 				lidos := lerTextos(t, h)
 				lidos.Textos.Visibilidade = "todos"
 				return corpoJSON(t, lidos)
@@ -154,7 +155,7 @@ func TestStudioAPI(t *testing.T) {
 		},
 		{
 			nome: "recusa textos sem titulo",
-			pedido: pedido{metodo: "PUT", caminho: skillMudanca + "/textos", corpo: func(t *testing.T, h http.Handler) string {
+			pedido: pedido{metodo: "PUT", caminho: skillVisitante + "/textos", corpo: func(t *testing.T, h http.Handler) string {
 				lidos := lerTextos(t, h)
 				lidos.Textos.Titulo = " "
 				return corpoJSON(t, lidos)
@@ -164,7 +165,7 @@ func TestStudioAPI(t *testing.T) {
 		},
 		{
 			nome: "recusa textos de versao velha",
-			pedido: pedido{metodo: "PUT", caminho: skillMudanca + "/textos", corpo: func(t *testing.T, h http.Handler) string {
+			pedido: pedido{metodo: "PUT", caminho: skillVisitante + "/textos", corpo: func(t *testing.T, h http.Handler) string {
 				lidos := lerTextos(t, h)
 				return corpoJSON(t, textosParaGravar{Versao: "0000000000000000", Textos: lidos.Textos})
 			}},
@@ -215,7 +216,7 @@ func TestStudioAPI(t *testing.T) {
 		},
 		{
 			nome:       "cria skill que ja existe",
-			pedido:     pedido{metodo: "POST", caminho: "/api/skills", corpo: texto(`{"nome":"agendar-mudanca","titulo":"Outra"}`)},
+			pedido:     pedido{metodo: "POST", caminho: "/api/skills", corpo: texto(`{"nome":"liberacao-visitante","titulo":"Outra"}`)},
 			querStatus: 409,
 			conferir:   exigirErroCom("SKILL_JA_EXISTE", "Já existe uma skill com esse nome."),
 		},
@@ -273,7 +274,9 @@ func TestStudioAPI(t *testing.T) {
 }
 
 func TestSkillsReaisTemResumo(t *testing.T) {
-	h := handlerDeTeste(t)
+	s := servidorDeTesteEm(t, semente.Copiar(t), func(string) {})
+	h := http.NewServeMux()
+	s.rotasStudio(h)
 	var corpo skillsDoAssistente
 	lerJSON(t, h, "/api/skills", &corpo)
 	for _, skill := range corpo.Skills {
@@ -322,9 +325,9 @@ func TestSkillsTrazemIcone(t *testing.T) {
 	h := handlerDeTeste(t)
 	var corpo skillsDoAssistente
 	lerJSON(t, h, "/api/skills", &corpo)
-	mudanca, ok := skillPorNome(corpo, "agendar-mudanca")
-	if !ok || mudanca.Icone != "truck" {
-		t.Errorf("agendar-mudanca.icone = %q", mudanca.Icone)
+	visitante, ok := skillPorNome(corpo, "liberacao-visitante")
+	if !ok || visitante.Icone != "user-check" {
+		t.Errorf("liberacao-visitante.icone = %q", visitante.Icone)
 	}
 	faq, ok := skillPorNome(corpo, "faq")
 	if !ok || faq.Icone != "" {
@@ -452,12 +455,11 @@ func handlerDeTesteComAjuste(t *testing.T, ajustar func(raiz string)) http.Handl
 // quem chama decide quais rotasX registrar (Studio, Admin, ...).
 func servidorDeTeste(t *testing.T, ajustar func(raiz string)) *servidor {
 	t.Helper()
-	raiz := t.TempDir()
-	for _, pasta := range []string{"agentes", "nexus"} {
-		if err := os.CopyFS(filepath.Join(raiz, pasta), os.DirFS(filepath.Join("..", "..", "..", "..", "okf", pasta))); err != nil {
-			t.Fatal(err)
-		}
-	}
+	return servidorDeTesteEm(t, semente.Copiar(t), ajustar)
+}
+
+func servidorDeTesteEm(t *testing.T, raiz string, ajustar func(raiz string)) *servidor {
+	t.Helper()
 	ajustar(raiz)
 	cat, err := okf.NewCatalogo(raiz)
 	if err != nil {
@@ -494,14 +496,14 @@ func texto(s string) func(*testing.T, http.Handler) string {
 func lerFluxo(t *testing.T, h http.Handler) okf.FluxoLido {
 	t.Helper()
 	var lido okf.FluxoLido
-	lerJSON(t, h, skillMudanca+"/fluxo", &lido)
+	lerJSON(t, h, skillVisitante+"/fluxo", &lido)
 	return lido
 }
 
 func lerTextos(t *testing.T, h http.Handler) textosLidos {
 	t.Helper()
 	var lidos textosLidos
-	lerJSON(t, h, skillMudanca, &lidos)
+	lerJSON(t, h, skillVisitante, &lidos)
 	return lidos
 }
 

@@ -143,7 +143,7 @@ func TestCopilotoDisponivel(t *testing.T) {
 
 func TestCopilotoDevolvePropostasDaTela(t *testing.T) {
 	falso := &copilotoFalso{ops: []copiloto.Operacao{{
-		Tipo: copiloto.Orientar, Skill: "reserva-area-comum", Condominio: "vila-verde", Texto: "Seja breve.",
+		Tipo: copiloto.Orientar, Skill: "liberacao-visitante", Condominio: "vila-verde", Texto: "Seja breve.",
 	}}}
 	h := handlerDoCopiloto(servidorDoCopiloto(t, falso))
 
@@ -155,7 +155,7 @@ func TestCopilotoDevolvePropostasDaTela(t *testing.T) {
 		t.Fatalf("resposta = %+v", resp)
 	}
 	p := resp.Propostas[0]
-	if p.ID != "0" || p.Resumo != "Orientar Reserva de Área Comum em Vila Verde" || p.Operacao.Tipo != copiloto.Orientar {
+	if p.ID != "0" || p.Resumo != "Orientar Liberação de Visitante em Vila Verde" || p.Operacao.Tipo != copiloto.Orientar {
 		t.Fatalf("proposta = %+v", p)
 	}
 	if !slices.Contains(falso.recebeu.Operacoes, copiloto.Orientar) || slices.Contains(falso.recebeu.Operacoes, copiloto.HabilitarSkill) || slices.Contains(falso.recebeu.Operacoes, copiloto.TrocarFluxo) {
@@ -174,15 +174,15 @@ func TestCopilotoNaoPropoeAlemDoPapel(t *testing.T) {
 			nome: "fora da tela e fora do escopo",
 			tela: copiloto.Contexto{Tela: copiloto.TelaCondominio, Condominio: "solar"},
 			ops: []copiloto.Operacao{
-				{Tipo: copiloto.TrocarFluxo, Skill: "agendar-mudanca", Fluxo: &okf.Fluxo{}},
-				{Tipo: copiloto.HabilitarSkill, Skill: "reserva-area-comum", Condominio: "solar", Habilitado: ligado()},
+				{Tipo: copiloto.TrocarFluxo, Skill: "liberacao-visitante", Fluxo: &okf.Fluxo{}},
+				{Tipo: copiloto.HabilitarSkill, Skill: "encomendas", Condominio: "solar", Habilitado: ligado()},
 			},
 			querMotivos: []string{"Esta tela não faz isso.", "Esta operação está indisponível."},
 		},
 		{
 			nome:        "a tela aceita e so o papel recusa",
-			tela:        copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "agendar-mudanca"},
-			ops:         []copiloto.Operacao{{Tipo: copiloto.TrocarFluxo, Skill: "agendar-mudanca", Fluxo: &okf.Fluxo{}}},
+			tela:        copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "liberacao-visitante"},
+			ops:         []copiloto.Operacao{{Tipo: copiloto.TrocarFluxo, Skill: "liberacao-visitante", Fluxo: &okf.Fluxo{}}},
 			querMotivos: []string{"Você não tem permissão para isso."},
 		},
 	}
@@ -221,9 +221,9 @@ func TestCopilotoSoPropoeParaOItemAberto(t *testing.T) {
 		motivo string
 	}{
 		{
-			"skill", copiloto.Contexto{Tela: copiloto.TelaSkill, Skill: "reserva-area-comum"},
-			copiloto.Operacao{Tipo: copiloto.PreencherTextos, Skill: "reserva-area-comum", Textos: textos},
-			copiloto.Operacao{Tipo: copiloto.PreencherTextos, Skill: "agendar-mudanca", Textos: textos},
+			"skill", copiloto.Contexto{Tela: copiloto.TelaSkill, Skill: "liberacao-visitante"},
+			copiloto.Operacao{Tipo: copiloto.PreencherTextos, Skill: "liberacao-visitante", Textos: textos},
+			copiloto.Operacao{Tipo: copiloto.PreencherTextos, Skill: "encomendas", Textos: textos},
 			motivoOutroItem,
 		},
 		{
@@ -260,19 +260,19 @@ func ptr[T any](v T) *T { return &v }
 
 func TestCopilotoRecusaFluxoComErro(t *testing.T) {
 	s := servidorDoCopiloto(t, nil)
-	lido, err := s.cat.LerFluxo(s.caminhoDaSkill("agendar-mudanca"))
+	lido, err := s.cat.LerFluxo(s.caminhoDaSkill("liberacao-visitante"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	semConfirmar := lido.Fluxo
 	semConfirmar.Blocos = slices.DeleteFunc(slices.Clone(lido.Fluxo.Blocos), func(b okf.Bloco) bool { return b.Tipo == okf.BlocoConfirmar })
 	falso := &copilotoFalso{ops: []copiloto.Operacao{
-		{Tipo: copiloto.TrocarFluxo, Skill: "agendar-mudanca", Fluxo: &lido.Fluxo},
-		{Tipo: copiloto.TrocarFluxo, Skill: "agendar-mudanca", Fluxo: &semConfirmar},
+		{Tipo: copiloto.TrocarFluxo, Skill: "liberacao-visitante", Fluxo: &lido.Fluxo},
+		{Tipo: copiloto.TrocarFluxo, Skill: "liberacao-visitante", Fluxo: &semConfirmar},
 	}}
 	s.copiloto = falso.responder
 
-	status, resp := perguntar(t, handlerDoCopiloto(s), "construtor", copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "agendar-mudanca"})
+	status, resp := perguntar(t, handlerDoCopiloto(s), "construtor", copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "liberacao-visitante"})
 	if status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
@@ -289,11 +289,11 @@ func TestCopilotoMandaContextoDoServidor(t *testing.T) {
 	falso := &copilotoFalso{}
 	h := handlerDoCopiloto(servidorDoCopiloto(t, falso))
 
-	status, _ := perguntar(t, h, "construtor", copiloto.Contexto{Tela: copiloto.TelaSkill, Skill: "reserva-area-comum"})
+	status, _ := perguntar(t, h, "construtor", copiloto.Contexto{Tela: copiloto.TelaSkill, Skill: "liberacao-visitante"})
 	if status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
-	if !strings.Contains(falso.recebeu.Contexto, "Reserva de Área Comum") {
+	if !strings.Contains(falso.recebeu.Contexto, "Liberação de Visitante") {
 		t.Fatalf("contexto = %q", falso.recebeu.Contexto)
 	}
 	if falso.recebeu.Mensagem != "Faça isso" {
@@ -394,9 +394,9 @@ func TestCopilotoIgnoraCabecalhoDePapel(t *testing.T) {
 
 // a TelaFluxo aceita TrocarFluxo, que só o construtor tem: o cabeçalho forjado não o dá ao gestor.
 func TestCopilotoNaoDaOperacaoDeConstrutorAoPapelForjado(t *testing.T) {
-	falso := &copilotoFalso{ops: []copiloto.Operacao{{Tipo: copiloto.TrocarFluxo, Skill: "agendar-mudanca", Fluxo: &okf.Fluxo{}}}}
+	falso := &copilotoFalso{ops: []copiloto.Operacao{{Tipo: copiloto.TrocarFluxo, Skill: "liberacao-visitante", Fluxo: &okf.Fluxo{}}}}
 	h := handlerDoCopiloto(servidorDoCopiloto(t, falso))
-	corpo := corpoJSON(t, map[string]any{"mensagem": "Mude o fluxo", "contexto": copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "agendar-mudanca"}})
+	corpo := corpoJSON(t, map[string]any{"mensagem": "Mude o fluxo", "contexto": copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "liberacao-visitante"}})
 	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo),
 		cabecalhos: map[string]string{"X-Dev-Usuario": "gestor", "X-Studio-Papel": "construtor"}})
 

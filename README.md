@@ -217,7 +217,7 @@ corepack pnpm run dev            # http://localhost:5173/studio/
 ```bash
 # binário à mão
 DATABASE_URL='postgres://concierge:concierge@127.0.0.1:5432/concierge_v2?sslmode=disable' \
-  CONSOLE_REPLY_URL=http://127.0.0.1:8092/emulador/atende/messages ./bin/concierge.exe -root ./okf -addr 127.0.0.1:8090
+  CONSOLE_REPLY_URL=http://127.0.0.1:8092/emulador/atende/messages ./bin/concierge.exe -root ./seeds/catalogo -addr 127.0.0.1:8090
 
 # stack inteira: concierge (8090), backdoor (8091), console (8092), postgres e mcp
 docker compose up -d --build
@@ -227,10 +227,10 @@ docker compose up -d --build
 
 # o catálogo (agentes/, nexus/) mora no Postgres; -root é a semente do primeiro boot.
 # Para atualizar no banco os arquivos presentes na pasta:
-./bin/concierge.exe importar-catalogo -dir okf -env .env
+./bin/concierge.exe importar-catalogo -dir seeds/catalogo -env .env
 ```
 
-O catálogo vive na tabela `catalog_files`. No boot, um banco vazio recebe a semente de `-root`; com dados, o banco vale e a semente pode estar ausente. O Studio lê retratos em memória e grava as alterações no banco. A importação explícita atualiza os arquivos presentes na pasta e preserva os demais.
+O catálogo vive na tabela `catalog_files`. No boot, um banco vazio recebe a semente de `-root`; com dados, o banco vale e a semente pode estar ausente. O Studio lê retratos em memória e grava as alterações no banco. A importação explícita atualiza os arquivos presentes na pasta e preserva os demais; ela não remove casos antigos. Para receber apenas os quatro casos da semente, use um banco novo.
 
 Em dev, um banco sem mapeamento ganha uma administradora e um condomínio de exemplo (ligado ao `DEFAULT_ACCOUNT_ID`). Sem `DATABASE_URL` o boot falha dizendo como subir o Postgres. `/studio/` sem compilar responde 503 `STUDIO_NAO_COMPILADO`.
 
@@ -314,7 +314,8 @@ Os módulos harness/core continuam no mesmo processo. O runtime consome dados po
 | `apps/backdoor` | API própria e interfaces administrativas; Studio React + MUI embutido somente no Backdoor |
 | `apps/console` | API própria, interface de conversa e recebimento de respostas emuladas |
 | `internal/httpapp` | infraestrutura HTTP compartilhada, sem dependência de banco ou runtime |
-| `okf/` | semente do catálogo: agentes e instantâneo do Nexus |
+| `seeds/catalogo/` | semente versionada do catálogo: agentes e instantâneo do Nexus |
+| `okf/var/` | arquivos de runtime locais, fora da semente |
 | `mcp/` | servidor MCP do catálogo Gruvi, TypeScript/FastMCP |
 | `docs/superpowers` | specs, planos, medições, auditorias |
 
@@ -322,7 +323,7 @@ Os módulos harness/core continuam no mesmo processo. O runtime consome dados po
 <summary><strong>Anatomia de um agente OKF</strong></summary>
 
 ```
-okf/
+seeds/catalogo/
 ├── agentes/<agente>/
 │   ├── agent.yaml        nome, tipo (orquestrador | operador), modelo, recursos (nomes do Nexus)
 │   ├── persona.md        tom com o morador; só no orquestrador de primeiro nível
@@ -371,9 +372,9 @@ Com os Pedidos ligados, o motor é a espinha dorsal e o orquestrador atende só 
 **okf-run** (CLI do harness):
 
 ```bash
-./bin/okf-run.exe -root okf "posso fazer barulho depois das 22h?"
-./bin/okf-run.exe -root okf --inspecionar   # projeção, roteador e tools, sem modelo
-./bin/okf-run.exe -root okf -mock "..."     # modelo falso, sem rede
+./bin/okf-run.exe -root seeds/catalogo "posso fazer barulho depois das 22h?"
+./bin/okf-run.exe -root seeds/catalogo --inspecionar   # projeção, roteador e tools, sem modelo
+./bin/okf-run.exe -root seeds/catalogo -mock "..."     # modelo falso, sem rede
 ```
 
 O provedor padrão é `vertex`, com `gemini-3.5-flash` em `global`. Configure `GOOGLE_CLOUD_PROJECT` e `GOOGLE_APPLICATION_CREDENTIALS` com o caminho do JSON da service account. O cliente oficial Google usa ADC e renova a autenticação automaticamente; não é necessário instalar `gcloud` nem informar API key. Deixe `MODEL_*` vazios para herdar o modelo do provedor, ou defina os modelos por tarefa.

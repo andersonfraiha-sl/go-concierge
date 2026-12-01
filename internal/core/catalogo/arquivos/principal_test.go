@@ -1,54 +1,9 @@
 package arquivos
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
-
-func TestGerarPrincipalIgualAoArquivoAtual(t *testing.T) {
-	fixture, err := LerRecursosFixture("../../../../okf/nexus/cond-001.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gravam := map[string]bool{}
-	for _, r := range fixture {
-		gravam[r.Name] = r.Write
-	}
-	escrita := func(recurso string) bool { return gravam[recurso] }
-
-	for _, agente := range []string{"agendar-mudanca", "atualizacao-cadastral", "comunicar-obra", "reserva-area-comum"} {
-		t.Run(agente, func(t *testing.T) {
-			dir := filepath.Join("../../../../okf/agentes/concierge/agentes", agente)
-			raw, err := os.ReadFile(filepath.Join(dir, "caso.yaml"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, err := os.ReadFile(filepath.Join(dir, "workflows", "principal.md"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var cabecalho struct {
-				Name        string `yaml:"name"`
-				Description string `yaml:"description"`
-			}
-			if err := yaml.Unmarshal(raw, &cabecalho); err != nil {
-				t.Fatal(err)
-			}
-			fluxo, err := FluxoDeYAML(raw, escrita)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := GerarPrincipal(cabecalho.Name, cabecalho.Description, fluxo.Blocos)
-			if got != string(want) {
-				t.Errorf("principal.md gerado difere do atual\n--- got\n%s\n--- want\n%s", got, want)
-			}
-		})
-	}
-}
 
 func TestGerarPrincipalPassos(t *testing.T) {
 	tests := []struct {

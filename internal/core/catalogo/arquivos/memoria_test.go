@@ -9,10 +9,11 @@ import (
 	"testing"
 
 	"go-concierge/internal/core/catalogo"
+	"go-concierge/internal/testutil/semente"
 )
 
 func TestLeituraEmMemoriaEquivaleAoCatalogoDaSemente(t *testing.T) {
-	raiz := filepath.Join("..", "..", "..", "..", "okf")
+	raiz := filepath.Join("..", "..", "..", "..", "seeds", "catalogo")
 	arquivos, err := catalogo.LerDisco(raiz)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +60,7 @@ func TestLeituraEmMemoriaEquivaleAoCatalogoDaSemente(t *testing.T) {
 }
 
 func TestEscritasDoCatalogoEmMemoria(t *testing.T) {
-	raiz := filepath.Join("..", "..", "..", "..", "okf")
+	raiz := semente.Copiar(t)
 	arquivos, err := catalogo.LerDisco(raiz)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +89,7 @@ func TestEscritasDoCatalogoEmMemoria(t *testing.T) {
 }
 
 func TestLoteEmMemoriaValidaAntesDeAplicar(t *testing.T) {
-	arquivos, err := catalogo.LerDisco(filepath.Join("..", "..", "..", "..", "okf"))
+	arquivos, err := catalogo.LerDisco(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}

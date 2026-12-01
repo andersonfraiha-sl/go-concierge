@@ -25,6 +25,7 @@ services:
       CONSOLE_REPLY_URL: ${CONSOLE_REPLY_URL:-http://console:8092/emulador/atende/messages}
     volumes:
       - ../../okf:/app/okf
+      - ../../seeds/catalogo:/app/seeds/catalogo:ro
       - type: bind
         source: ${CONCIERGE_GOOGLE_CREDENTIALS_FILE:-../../.temp/gcp/google_service_account.json}
         target: /app/credenciais/google_service_account.json

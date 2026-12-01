@@ -3,6 +3,7 @@ package conciergeapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"go-concierge/internal/core/banco/bancotest"
+	"go-concierge/internal/testutil/semente"
 )
 
 func TestProcessoConciergeAuxiliar(t *testing.T) {
@@ -36,7 +38,7 @@ func TestProcessoConciergeUsaDadosHTTPNoBootEEncerra(t *testing.T) {
 		t.Fatal(err)
 	}
 	raiz := filepath.Join(t.TempDir(), "sem-semente")
-	if _, err := abrirCatalogo(filepath.Join("..", "..", "..", "..", "okf"), b); err != nil {
+	if _, err := abrirCatalogo(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"), b); err != nil {
 		t.Fatal(err)
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -128,7 +130,7 @@ func TestProcessoConciergeUsaDadosHTTPNoBootEEncerra(t *testing.T) {
 	for {
 		var dados []byte
 		err := b.Pool.QueryRow(t.Context(), `SELECT data FROM sessions WHERE company_id=$1 AND channel_id=$2 AND protocol=$3`, "empresa", canal, aceite.Protocol).Scan(&dados)
-		if err != nil && err != pgx.ErrNoRows {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			t.Fatal(err)
 		}
 		if err == nil {
@@ -204,7 +206,7 @@ func TestProcessoConciergeUsaDadosHTTPNoBootEEncerra(t *testing.T) {
 
 func TestProcessoStudioSalvaEReabreDepoisDeReiniciarSemSemente(t *testing.T) {
 	b := bancotest.Novo(t)
-	if _, err := abrirCatalogo(filepath.Join("..", "..", "..", "..", "okf"), b); err != nil {
+	if _, err := abrirCatalogo(semente.Copiar(t), b); err != nil {
 		t.Fatal(err)
 	}
 	raiz := filepath.Join(t.TempDir(), "sem-semente")
@@ -363,7 +365,7 @@ func TestProcessoStudioSalvaEReabreDepoisDeReiniciarSemSemente(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	rota := "/api/skills/agendar-mudanca"
+	rota := "/api/skills/liberacao-visitante"
 	var lido textosLidos
 	if err := json.Unmarshal(pedir(http.MethodGet, rota, nil), &lido); err != nil {
 		t.Fatal(err)

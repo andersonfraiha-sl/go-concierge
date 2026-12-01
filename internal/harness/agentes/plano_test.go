@@ -108,8 +108,8 @@ func TestCandidatos(t *testing.T) {
 	if strings.Join(recursos, ",") != "faq.buscar" {
 		t.Fatalf("recursos de leitura declarados pelo concierge; veio %v", recursos)
 	}
-	if _, ok := ag.candidatoPorNome("reserva-area-comum"); !ok {
-		t.Fatal("reserva-area-comum devia ser candidato")
+	if _, ok := ag.candidatoPorNome("solicitacao-teste"); !ok {
+		t.Fatal("solicitacao-teste devia ser candidato")
 	}
 }
 
@@ -121,15 +121,15 @@ func TestPlanningComPausaEContinuacao(t *testing.T) {
 	script := &roteiro{resposta: func(sistema, usuario, primeiroUsuario string) string {
 		switch {
 		case strings.Contains(sistema, "modo PLANNING"):
-			return "```json\n" + `{"itens":[{"id":"t1","texto":"reservar o salão de festas","alvo":"reserva-area-comum","confianca":0.95},{"id":"t2","texto":"saber o horário de obras","alvo":"faq.buscar","confianca":0.9,"params":{"pergunta":"horário de obras"}}],"perguntas":[],"instrucao_final":"responda os dois pontos"}` + "\n```"
+			return "```json\n" + `{"itens":[{"id":"t1","texto":"solicitar a opção verde","alvo":"solicitacao-teste","confianca":0.95},{"id":"t2","texto":"saber o horário de obras","alvo":"faq.buscar","confianca":0.9,"params":{"pergunta":"horário de obras"}}],"perguntas":[],"instrucao_final":"responda os dois pontos"}` + "\n```"
 		case strings.Contains(sistema, "Redija a resposta final"):
 			return "CONSOLIDADO: " + Corta(usuario, 60)
 		case strings.TrimSpace(usuario) == "dia 15":
-			if !strings.Contains(primeiroUsuario, "Atenda apenas este pedido: reservar o salão de festas") || !strings.Contains(primeiroUsuario, "saber o horário de obras — já está com outro especialista") || strings.Contains(primeiroUsuario, "quero reservar") {
+			if !strings.Contains(primeiroUsuario, "Atenda apenas este pedido: solicitar a opção verde") || !strings.Contains(primeiroUsuario, "saber o horário de obras — já está com outro especialista") || strings.Contains(primeiroUsuario, "quero solicitar") {
 				return "ERRO: na retomada o caso devia ver só o seu pedido no histórico: " + primeiroUsuario
 			}
-			return "Reserva do salão registrada para o dia 15, protocolo R-1."
-		case strings.HasPrefix(usuario, "reservar"):
+			return "Solicitação registrada para o dia 15, protocolo R-1."
+		case strings.HasPrefix(usuario, "solicitar"):
 			if !strings.Contains(usuario, "Atenda apenas este pedido") {
 				return "ERRO: o caso devia receber o escopo do item: " + usuario
 			}
@@ -147,7 +147,7 @@ func TestPlanningComPausaEContinuacao(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r1, err := Run(context.Background(), ag, "quero reservar o salão e saber o horário de obras", nil)
+	r1, err := Run(context.Background(), ag, "quero solicitar a opção verde e saber o horário de obras", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,8 +427,8 @@ func TestRouterSegueIgual(t *testing.T) {
 func TestAguardaMorador(t *testing.T) {
 	sim := []string{
 		"Para qual data?",
-		"Confirma a reserva de Salão de festas em 15/11/2026 para Operacao Predial? (sim/não)",
-		"Resumo:\n- salão, 15/11\n- unidade 109\nConfirma? (sim/não)",
+		"Confirma a solicitação de Opção verde em 15/11/2026 para Operacao Predial? (sim/não)",
+		"Resumo:\n- verde, 15/11\n- unidade 109\nConfirma? (sim/não)",
 		"Posso registrar assim? Responda sim ou não.",
 		"Confirma a reserva para Operacao Predial? Por favor, responda apenas \"sim\" ou \"não\".",
 		"Qual a unidade?\n\n[assets/rodape-administracao.md]",

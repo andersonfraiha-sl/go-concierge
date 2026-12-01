@@ -1,0 +1,27 @@
+{
+  "nome": "Confirmar visita à noite",
+  "evento": "antes_da_ferramenta",
+  "alvo": {},
+  "condicoes": [
+    {
+      "tipo": "ferramenta",
+      "nomes": [
+        "gruvi.bff.building-operation.create-visit-controller-handle"
+      ]
+    },
+    {
+      "tipo": "fora_do_horario",
+      "inicio": "06:00",
+      "fim": "22:00",
+      "fonte": {
+        "tipo": "agora"
+      }
+    }
+  ],
+  "decisao": {
+    "tipo": "confirmar",
+    "pergunta": "Já é tarde, quer mesmo liberar a visita?"
+  },
+  "ativa": true,
+  "fuso": "America/Sao_Paulo"
+}

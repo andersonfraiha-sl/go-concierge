@@ -26,14 +26,14 @@ func escritasDoCatalogo() []escritaDoCatalogo {
 			return c.ExcluirArquivo(relConcierge, PersonaMD)
 		}},
 		{"SalvarConfig", func(_ *testing.T, c *Catalogo) error {
-			return c.SalvarConfig(relMudanca, map[string]any{"descricao": "outra descrição"})
+			return c.SalvarConfig(relVisitante, map[string]any{"descricao": "outra descrição"})
 		}},
 		{"VincularRecurso", func(t *testing.T, c *Catalogo) error {
-			_, err := c.VincularRecurso(relMudanca, umRecursoDeLeituraNaoVinculado(t, c), true)
+			_, err := c.VincularRecurso(relVisitante, umRecursoDeLeituraNaoVinculado(t, c), true)
 			return err
 		}},
 		{"ImportarZip", func(t *testing.T, c *Catalogo) error {
-			dados, err := c.ExportarZip(relMudanca)
+			dados, err := c.ExportarZip(relVisitante)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -41,23 +41,23 @@ func escritasDoCatalogo() []escritaDoCatalogo {
 			return err
 		}},
 		{"SalvarFluxo", func(t *testing.T, c *Catalogo) error {
-			lido, err := c.LerFluxo(relMudanca)
+			lido, err := c.LerFluxo(relVisitante)
 			if err != nil {
 				t.Fatal(err)
 			}
 			f := lido.Fluxo
 			f.Blocos = slices.Clone(f.Blocos)
-			f.Blocos[indiceDoTipo(t, f, BlocoConfirmar)].Texto = "Posso agendar? (sim/não)"
-			_, err = c.SalvarFluxo(relMudanca, lido.Versao, f)
+			f.Blocos[indiceDoTipo(t, f, BlocoConfirmar)].Texto = "Posso liberar a visita? (sim/não)"
+			_, err = c.SalvarFluxo(relVisitante, lido.Versao, f)
 			return err
 		}},
 		{"SalvarTextos", func(t *testing.T, c *Catalogo) error {
-			textos, versao, err := c.LerTextos(relMudanca)
+			textos, versao, err := c.LerTextos(relVisitante)
 			if err != nil {
 				t.Fatal(err)
 			}
-			textos.QuandoUsar = "Quando o morador quer marcar a mudança."
-			_, err = c.SalvarTextos(relMudanca, versao, textos)
+			textos.QuandoUsar = "Quando o morador quer liberar uma visita."
+			_, err = c.SalvarTextos(relVisitante, versao, textos)
 			return err
 		}},
 		{"CriarSkill", func(_ *testing.T, c *Catalogo) error {
@@ -65,11 +65,11 @@ func escritasDoCatalogo() []escritaDoCatalogo {
 			return err
 		}},
 		{"DuplicarSkill", func(_ *testing.T, c *Catalogo) error {
-			_, err := c.DuplicarSkill(relMudanca, "mudanca-copia", "Mudança cópia")
+			_, err := c.DuplicarSkill(relVisitante, "visita-copia", "Visita cópia")
 			return err
 		}},
 		{"ExcluirSkill", func(_ *testing.T, c *Catalogo) error {
-			return c.ExcluirSkill(relMudanca)
+			return c.ExcluirSkill(relVisitante)
 		}},
 		{"Escrever", func(_ *testing.T, c *Catalogo) error {
 			return c.Escrever(func() error { return nil })
@@ -79,7 +79,7 @@ func escritasDoCatalogo() []escritaDoCatalogo {
 
 func umRecursoDeLeituraNaoVinculado(t *testing.T, c *Catalogo) string {
 	t.Helper()
-	atuais := c.RecursosDoAgente(mustLoad(t, c, relMudanca))
+	atuais := c.RecursosDoAgente(mustLoad(t, c, relVisitante))
 	for _, r := range c.RecursosNexus() {
 		jaDeclarado := slices.ContainsFunc(atuais, func(d RecursoDeclarado) bool { return d.Nome == r.Name })
 		if !r.Write && !jaDeclarado {

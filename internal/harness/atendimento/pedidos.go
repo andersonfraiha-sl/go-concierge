@@ -1,7 +1,6 @@
 package atendimento
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -775,8 +774,8 @@ func (s *Servico) marcarConfirmacoesEntregues(ctx context.Context, contato escop
 		if p == nil || p.Estado != pedidos.Confirmando || p.Confirmacao == nil || p.Confirmacao.Resposta != "" || p.Confirmacao.Texto != turno.confirmacaoTexto || p.Confirmacao.Entregue == nil || *p.Confirmacao.Entregue {
 			continue
 		}
-		var atuais, enviados bytes.Buffer
-		if json.Compact(&atuais, p.Confirmacao.Valores) != nil || json.Compact(&enviados, turno.confirmacaoValores) != nil || !bytes.Equal(atuais.Bytes(), enviados.Bytes()) {
+		iguais, err := p.Confirmacao.MesmosValores(turno.confirmacaoValores)
+		if err != nil || !iguais {
 			continue
 		}
 		entregue := true

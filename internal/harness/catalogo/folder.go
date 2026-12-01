@@ -231,7 +231,11 @@ func (c *Catalogo) Load(dir string) (*Agent, error) {
 	// caixinhas próprias e herdadas (do pai ao avô: o mais próximo entra primeiro)
 	ancs := c.ancestrais(dir)
 	for _, cx := range Caixinhas {
-		a.Arquivos[cx.Nome] = c.listar(dir, cx, "")
+		arquivos, err := c.listar(dir, cx, "")
+		if err != nil {
+			return nil, err
+		}
+		a.Arquivos[cx.Nome] = arquivos
 		if a.Arquivos[cx.Nome] == nil {
 			a.Arquivos[cx.Nome] = []Arquivo{}
 		}
@@ -244,7 +248,11 @@ func (c *Catalogo) Load(dir string) (*Agent, error) {
 			vistos[f.Caminho] = true
 		}
 		for _, anc := range ancs {
-			for _, f := range c.listar(anc, cx, filepath.Base(anc)) {
+			arquivos, err := c.listar(anc, cx, filepath.Base(anc))
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range arquivos {
 				if vistos[f.Caminho] {
 					continue
 				}
@@ -314,15 +322,25 @@ func (c *Catalogo) Load(dir string) (*Agent, error) {
 }
 
 // listar enumera os arquivos de uma caixinha numa pasta de agente.
-func (c *Catalogo) listar(dir string, cx Caixinha, herdadoDe string) []Arquivo {
+func (c *Catalogo) listar(dir string, cx Caixinha, herdadoDe string) ([]Arquivo, error) {
 	base := filepath.Join(dir, cx.Nome)
-	if !c.dirExists(base) {
-		return nil
+	info, err := c.stat(base)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("inspecionar %s: %w", base, err)
+	}
+	if !info.IsDir() {
+		return nil, nil
 	}
 	var out []Arquivo
-	_ = c.walkDir(base, func(p string, d fs.DirEntry, err error) error {
+	err = c.walkDir(base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return fmt.Errorf("listar %s: %w", p, err)
 		}
 		if d.IsDir() {
 			if p != base && (strings.HasPrefix(d.Name(), ".") || !cx.Recursivo) {
@@ -335,14 +353,20 @@ func (c *Catalogo) listar(dir string, cx Caixinha, herdadoDe string) []Arquivo {
 		}
 		info, err := d.Info()
 		if err != nil {
-			return nil
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return fmt.Errorf("inspecionar %s: %w", p, err)
 		}
 		rel, _ := filepath.Rel(dir, p)
 		out = append(out, Arquivo{Caminho: filepath.ToSlash(rel), Bytes: info.Size(), Resumo: c.Resumo(p), HerdadoDe: herdadoDe})
 		return nil
 	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("listar %s: %w", base, err)
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Caminho < out[j].Caminho })
-	return out
+	return out, nil
 }
 
 func extOK(cx Caixinha, nome string) bool {

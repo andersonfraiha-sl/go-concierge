@@ -146,7 +146,7 @@ func Executar() {
 	if len(os.Args) > 1 && os.Args[1] == subcomandoSaude {
 		os.Exit(saude(os.Args[2:], os.Stderr))
 	}
-	root := flag.String("root", "okf", "semente do catálogo (agentes/, nexus/) para banco vazio")
+	root := flag.String("root", "seeds/catalogo", "semente do catálogo (agentes/, nexus/) para banco vazio")
 	addr := flag.String("addr", "127.0.0.1:8090", "endereço HTTP")
 	abrir := flag.Bool("open", false, "abre o navegador")
 	dotenv := flag.String("env", ".env", "arquivo NOME=valor (LLM_MODE e chaves, NEXUS_*, DEFAULT_ACCOUNT_ID, GRUVI_*, ATENDE_*)")

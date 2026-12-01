@@ -32,6 +32,7 @@ import (
 	harness "go-concierge/internal/harness/agentes"
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/fixos"
+	harnesstest "go-concierge/internal/harness/testutil"
 )
 
 // idas conta as idas ao banco (uma query ou um lote inteiro) e o tempo gasto nelas.
@@ -100,7 +101,7 @@ func (m *marcaEnvio) Enviar(context.Context, entrada.Destino, string) error {
 	return nil
 }
 
-// regrasAtivas é o número de regras ativas do condomínio nas medições: a reserva, a obra e
+// regrasAtivas é o número de regras ativas do condomínio nas medições: a solicitação, o bloqueio e
 // as de texto_contem que não casam com nada.
 const regrasAtivas = 20
 
@@ -121,16 +122,16 @@ func regraDeBench(nome string, evento ganchos.NomeDoEvento, condicoes, decisao s
 		Ativa: true, Definicao: []byte(definicao)}
 }
 
-// regrasDeBench: a reserva fora do horário pede confirmação, a obra bloqueia, e as outras 18
+// regrasDeBench: a solicitação fora do horário pede confirmação, um termo bloqueia, e as outras 18
 // procuram termos que o morador do teste não escreve.
 func regrasDeBench() []regras.RegraGravada {
 	rs := []regras.RegraGravada{
-		regraDeBench("reserva fora do horário", ganchos.EventoAntesDaFerramenta,
-			`{"tipo":"ferramenta","nomes":["areas.reservar"]},{"tipo":"fora_do_horario","inicio":"06:00","fim":"22:00","fonte":{"tipo":"agora"}}`,
-			`{"tipo":"confirmar","pergunta":"Já é tarde, quer mesmo reservar assim?"}`),
-		regraDeBench("obra", ganchos.EventoMensagemRecebida,
-			`{"tipo":"texto_contem","termos":["obra"]}`,
-			`{"tipo":"bloquear","mensagem":"Obra eu passo para a administração."}`),
+		regraDeBench("solicitação fora do horário", ganchos.EventoAntesDaFerramenta,
+			`{"tipo":"ferramenta","nomes":["solicitacoes.executar"]},{"tipo":"fora_do_horario","inicio":"06:00","fim":"22:00","fonte":{"tipo":"agora"}}`,
+			`{"tipo":"confirmar","pergunta":"Já é tarde, confirma a solicitação?"}`),
+		regraDeBench("termo bloqueado", ganchos.EventoMensagemRecebida,
+			`{"tipo":"texto_contem","termos":["termo bloqueado"]}`,
+			`{"tipo":"bloquear","mensagem":"Solicitação bloqueada."}`),
 	}
 	for i := range regrasAtivas - len(rs) {
 		rs = append(rs, regraDeBench(fmt.Sprintf("termo %02d", i), ganchos.EventoMensagemRecebida,
@@ -146,7 +147,7 @@ func servicoMedido(tb testing.TB) (*Servico, banco.Banco, *idas, *metric.ManualR
 	tb.Helper()
 	contador := &idas{inicio: map[*pgx.Conn]time.Time{}}
 	db := bancotest.Novo(tb, func(cfg *pgxpool.Config) { cfg.ConnConfig.Tracer = contador })
-	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(tb), "okf"))
+	cat, err := okf.NewCatalogo(harnesstest.Catalogo(tb))
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -225,7 +226,7 @@ var idCanalTurno = uuid.MustParse("7ef88804-a535-4e17-9e5d-f82e787767d0")
 
 func mapeamentoNoPostgres(tb testing.TB, db banco.Banco) *adminpg.Postgres {
 	tb.Helper()
-	arquivos, err := catalogo.LerDisco(filepath.Join(raizDoRepo(tb), "okf"))
+	arquivos, err := catalogo.LerDisco(harnesstest.Catalogo(tb))
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -263,8 +264,8 @@ func percentil(ordenado []time.Duration, p float64) time.Duration {
 }
 
 const (
-	textoTurno = "quero agendar minha mudança"
-	casoTurno  = "agendar_mudanca"
+	textoTurno = "quero fazer o segundo pedido"
+	casoTurno  = "segundo_teste"
 )
 
 // textoSemPedido é a pergunta do eventoExemplo: o concierge responde sem abrir pedido.
@@ -473,7 +474,7 @@ func idasAntesDaResposta(t *testing.T, comSkillsEfetivas bool) {
 		svc.SkillsDe = skillsEfetivasDoCatalogo(t, svc.Cat.(*okf.Catalogo), svc.Agente)
 	}
 	pergunta, agendamento := eventoCom(t, textoSemPedido), eventoDoTurno(t)
-	obra := eventoCom(t, "vou fazer uma obra no apartamento")
+	bloqueada := eventoCom(t, "mensagem com termo bloqueado")
 	tests := []struct {
 		nome string
 		msg  entrada.Mensagem
@@ -482,7 +483,7 @@ func idasAntesDaResposta(t *testing.T, comSkillsEfetivas bool) {
 		{"contato frio, sem pedido", mensagemDoMorador(pergunta, 1, 0), 22},
 		{"contato quente, pedido novo", mensagemDoMorador(agendamento, 1, 1), 22},
 		{"contato quente, pedido sem mudança", mensagemDoMorador(agendamento, 1, 2), 19},
-		{"contato quente com 20 regras e um bloqueio", mensagemDoMorador(obra, 1, 3), 5},
+		{"contato quente com 20 regras e um bloqueio", mensagemDoMorador(bloqueada, 1, 3), 5},
 	}
 	for _, tt := range tests {
 		if got := medir(t, svc, contador, tt.msg).idas; got != tt.idas {
@@ -490,7 +491,7 @@ func idasAntesDaResposta(t *testing.T, comSkillsEfetivas bool) {
 		}
 	}
 	if linhas := linhasDaRegraBloqueada(t, db); linhas == 0 {
-		t.Fatal("bloqueio da regra da obra sem linha de auditoria depois da resposta")
+		t.Fatal("bloqueio da regra sem linha de auditoria depois da resposta")
 	}
 	exigirAgendamento(t, svc, db, mensagemDoMorador(agendamento, 1, 4))
 	ctx, roteada, err := svc.autorizarMensagem(t.Context(), normalizarRoteamento(mensagemDoMorador(agendamento, 1, 4)))
