@@ -48,7 +48,7 @@ func mapeamentoDeTeste(t testing.TB) *admin.EmMemoria {
 			t.Fatal(err)
 		}
 	}
-	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +71,11 @@ func mapeamentoDeTeste(t testing.TB) *admin.EmMemoria {
 			}
 		}
 	}
+	for _, id := range []string{"solicitacao-teste", "solicitacao_teste", "segundo-teste", "segundo_teste"} {
+		if _, err := repo.SalvarHabilitacao(ctx, admin.Alvo{Condominio: admin.Padrao}, id, admin.Habilitacao{Habilitado: true}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return repo
 }
 
@@ -86,7 +91,7 @@ func contatoDeTeste(t testing.TB, administradoraID string) escopo.Contato {
 
 func servicoMultiAdministradora(t *testing.T, imp escopo.Implantacao) (*Servico, *memoria.Fake, *mcpServicoFalso) {
 	t.Helper()
-	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}

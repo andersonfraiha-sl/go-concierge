@@ -94,7 +94,7 @@ func TestAuditoriaDoBloqueioVaiAoBancoDepoisDoEnvio(t *testing.T) {
 		t.Fatalf("linhas da regra = %d, want 1 (sem gravação dupla)", len(linhas))
 	}
 	l := linhas[0]
-	if l.RegraVersao != 3 || l.Decisao != "bloquear" || l.Evento != string(ganchos.EventoAntesDeResponder) ||
+	if l.RegraVersao != 3 || l.Decisao != "BLOCK" || l.Evento != "BEFORE_RESPONSE" ||
 		l.CondominioID != sess.contato().CondominioID || l.SessaoID != sess.ID || l.Protocolo != sess.Protocolo {
 		t.Errorf("linha = %+v", l)
 	}
@@ -117,7 +117,7 @@ func TestAuditoriaDoEncerramentoGravaNaHoraUmaVez(t *testing.T) {
 	}
 
 	linhas := linhasDaRegra(t, db, "r-enc")
-	if len(linhas) != 1 || linhas[0].SessaoID != sess.ID || linhas[0].Evento != string(ganchos.EventoTransbordoOuEncerramento) {
+	if len(linhas) != 1 || linhas[0].SessaoID != sess.ID || linhas[0].Evento != "HANDOFF_OR_CLOSE" || linhas[0].Decisao != "FAILED" {
 		t.Fatalf("linhas do encerramento = %+v, want uma, da sessão %s", linhas, sess.ID)
 	}
 }
@@ -243,7 +243,7 @@ func servicoDoFluxoAuditado(t *testing.T, idx *ganchos.Indice) (*Servico, banco.
 	return svc, db, envio
 }
 
-func exigirAuditadaDepoisDoEnvio(t *testing.T, db banco.Banco, envio *envioQueConta, regraID string, evento ganchos.NomeDoEvento) {
+func exigirAuditadaDepoisDoEnvio(t *testing.T, db banco.Banco, envio *envioQueConta, regraID, evento string) {
 	t.Helper()
 	if !envio.enviou.Load() || envio.linhasNoEnvio.Load() != 0 {
 		t.Fatalf("enviou=%v com %d linhas já gravadas, want envio antes da auditoria", envio.enviou.Load(), envio.linhasNoEnvio.Load())
@@ -253,7 +253,7 @@ func exigirAuditadaDepoisDoEnvio(t *testing.T, db banco.Banco, envio *envioQueCo
 		t.Fatalf("decisão de %s não auditada", regraID)
 	}
 	for _, l := range linhas {
-		if l.Evento != string(evento) {
+		if l.Evento != evento {
 			t.Errorf("linha de %s no evento %s, want %s", regraID, l.Evento, evento)
 		}
 	}
@@ -276,7 +276,7 @@ func TestAuditoriaDoGanchoDeFerramentaVaiNoLote(t *testing.T) {
 
 	falar(t, svc, "auditoria-ferramenta", "quero liberar Ana Souza hoje")
 
-	exigirAuditadaDepoisDoEnvio(t, db, envio, "r-ferramenta", ganchos.EventoAntesDaFerramenta)
+	exigirAuditadaDepoisDoEnvio(t, db, envio, "r-ferramenta", "BEFORE_TOOL")
 }
 
 // O atendente preenche o pedido e a resposta ao morador sai antes da auditoria dela.
@@ -299,7 +299,7 @@ func TestAuditoriaDoPreencherPedidoVaiDepoisDoEnvio(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	exigirAuditadaDepoisDoEnvio(t, db, envio, "r-manual", ganchos.EventoAntesDeResponder)
+	exigirAuditadaDepoisDoEnvio(t, db, envio, "r-manual", "BEFORE_RESPONSE")
 	if l := linhasDaRegra(t, db, "r-manual"); len(l) != 1 || l[0].UsuarioID != "ana" || l[0].SessaoID != sess.ID {
 		t.Errorf("linhas do pedido manual = %+v, want uma, do atendente ana na sessão", l)
 	}

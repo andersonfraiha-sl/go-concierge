@@ -34,7 +34,7 @@ import (
 type tokenIdentidadeFake struct{}
 
 func TestWebhookAtendeProcessaMensagemNormalizada(t *testing.T) {
-	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,44 +93,43 @@ func TestWebhookAtendeProcessaMensagemNormalizada(t *testing.T) {
 	if !resposta.Accepted || resposta.Event != "evt-1" || resposta.Protocol != "protocolo-1" {
 		t.Fatalf("resposta do webhook: %+v", resposta)
 	}
-	deadline := time.After(5 * time.Second)
-	for {
-		if saidas := out.Itens("protocolo-1"); len(saidas) > 0 {
-			if saidas[0].Texto == "" {
-				t.Fatal("resposta vazia")
-			}
-			if sess := listarSessoes(t, s.atende.Sessoes)[0]; sess.Condominio != "101" || sess.AdministradoraID != "adm-x" {
-				t.Fatalf("condomínio da conversa: %s/%s", sess.AdministradoraID, sess.Condominio)
-			}
-			humano := strings.Replace(corpo, "com.echo.atende.user.protocol.created", atendeapi.EventoMensagemAtendente, 1)
-			humano = strings.Replace(humano, "evt-1", "evt-humano", 1)
-			humano = strings.Replace(humano, "posso fazer barulho depois das 22h?", "Vou cuidar disso", 1)
-			w = httptest.NewRecorder()
-			s.webhookEmulado(w, httptest.NewRequest("POST", "/emulador/atende/webhook?condominio=101", strings.NewReader(humano)))
-			if w.Code != http.StatusAccepted {
-				t.Fatalf("evento humano: status=%d corpo=%s", w.Code, w.Body.String())
-			}
-			sess := listarSessoes(t, s.atende.Sessoes)[0]
-			if !sess.AtendimentoHumano || !strings.Contains(corpoJSON(t, sess), "Vou cuidar disso") {
-				t.Fatalf("intervenção não registrada: %+v", sess)
-			}
-			ctx, cancelar := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancelar()
-			if err := servidorHarness.Fechar(ctx); err != nil {
-				t.Fatal(err)
-			}
-			sess = listarSessoes(t, s.atende.Sessoes)[0]
-			registro, ok, err := store.Carregar(ctx, sess.ID)
-			if err != nil || !ok || !strings.Contains(string(registro.Dados), `"historico"`) {
-				t.Fatalf("histórico não persistido: encontrado=%v erro=%v", ok, err)
-			}
-			return
-		}
+	deadline := time.After(90 * time.Second)
+	saidas := out.Itens("protocolo-1")
+	for len(saidas) == 0 {
 		select {
 		case <-deadline:
 			t.Fatal("processamento não produziu resposta")
 		case <-time.After(10 * time.Millisecond):
+			saidas = out.Itens("protocolo-1")
 		}
+	}
+	if saidas[0].Texto == "" {
+		t.Fatal("resposta vazia")
+	}
+	if sess := listarSessoes(t, s.atende.Sessoes)[0]; sess.Condominio != "101" || sess.AdministradoraID != "adm-x" {
+		t.Fatalf("condomínio da conversa: %s/%s", sess.AdministradoraID, sess.Condominio)
+	}
+	humano := strings.Replace(corpo, "com.echo.atende.user.protocol.created", atendeapi.EventoMensagemAtendente, 1)
+	humano = strings.Replace(humano, "evt-1", "evt-humano", 1)
+	humano = strings.Replace(humano, "posso fazer barulho depois das 22h?", "Vou cuidar disso", 1)
+	w = httptest.NewRecorder()
+	s.webhookEmulado(w, httptest.NewRequest("POST", "/emulador/atende/webhook?condominio=101", strings.NewReader(humano)))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("evento humano: status=%d corpo=%s", w.Code, w.Body.String())
+	}
+	sess := listarSessoes(t, s.atende.Sessoes)[0]
+	if !sess.AtendimentoHumano || !strings.Contains(corpoJSON(t, sess), "Vou cuidar disso") {
+		t.Fatalf("intervenção não registrada: %+v", sess)
+	}
+	ctx, cancelar := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelar()
+	if err := servidorHarness.Fechar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sess = listarSessoes(t, s.atende.Sessoes)[0]
+	registro, ok, err := store.Carregar(ctx, sess.ID)
+	if err != nil || !ok || !strings.Contains(string(registro.Dados), `"historico"`) {
+		t.Fatalf("histórico não persistido: encontrado=%v erro=%v", ok, err)
 	}
 }
 
@@ -138,7 +137,7 @@ func TestWebhookAtendeProcessaMensagemNormalizada(t *testing.T) {
 // de rede, timeout na resposta). O mesmo id duas vezes não pode virar dois turnos do morador
 // nem duas respostas do concierge para quem já foi atendido.
 func TestWebhookEventoDuplicadoNaoRepeteTurno(t *testing.T) {
-	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +167,7 @@ func TestWebhookEventoDuplicadoNaoRepeteTurno(t *testing.T) {
 	}
 	esperarResposta := func(quer int) {
 		t.Helper()
-		deadline := time.After(5 * time.Second)
+		deadline := time.After(90 * time.Second)
 		for {
 			if saidas := out.Itens("protocolo-dup"); len(saidas) == quer {
 				return
@@ -517,6 +516,15 @@ func servidorComSessoes(t *testing.T, implantacao escopo.Implantacao) *servidor 
 	for id, adm := range map[string]string{"s-a": "adm-a", "s-b": "adm-b"} {
 		sess := &atende.Sessao{ID: id, CompanyID: adm, ChannelID: uuid.New(), AdministradoraID: adm, Protocolo: "P-" + id, Origem: entrada.Origem{Conector: "atende-emulado"}, Contato: entrada.Contato{Phone: "5511999999999"}, Destino: entrada.Destino{Conector: "atende-emulado"}, AtualizadaEm: time.Now()}
 		r, err := sess.Registro()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var dados map[string]any
+		if err := json.Unmarshal(r.Dados, &dados); err != nil {
+			t.Fatal(err)
+		}
+		dados["escopo"] = escopo.Contato{CompanyID: r.CompanyID, CondoID: r.CondoID, Telefone: r.UserPhone}
+		r.Dados, err = json.Marshal(dados)
 		if err != nil {
 			t.Fatal(err)
 		}

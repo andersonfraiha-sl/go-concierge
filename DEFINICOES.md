@@ -37,7 +37,7 @@ execução** e o agente só declara o que precisa.
 |---|---|
 | `agent.yaml`: nome, tipo, descrição, modelo, `recursos:` (nomes que declara usar) | **tools**: recursos `api`, `database`, `agent` da account |
 | `persona.md`: traços e tom de quem fala com o morador; **só no orquestrador de primeiro nível** (o concierge). Subagentes produzem resultados, não falam com o morador: não têm persona nem a herdam; a voz é aplicada pelo orquestrador na entrega | **conteúdos e memórias**: recursos `knowledge` e `memory`, consultados, nunca copiados |
-| `caso.yaml`: caso de uso determinístico (passos do catálogo); **única porta de escrita** | a lista vem de `GET /v1/accounts/{account}/resources` ou do instantâneo `okf/nexus/<account>.yaml` |
+| `caso.yaml`: caso de uso determinístico (passos do catálogo); **única porta de escrita** | a lista vem de `GET /v1/accounts/{account}/resources` ou do instantâneo `seeds/catalogo/nexus/<account>.yaml` |
 | `rules/`, `workflows/`, `routers/`, `knowledge/` (OKF), `assets/`, `evals/`, `agentes/` | o harness cruza a declaração do agente, o que a account oferece e o que a identidade do morador pode (privado só autenticado; escrita só pelo caso; bloqueios do condomínio) |
 
 Saíram da pasta e da interface: `skills/`, `schemas/`, `mcps/`, `bash/`, `scripts/`,
@@ -49,7 +49,7 @@ ficha. O texto abaixo descreve a anatomia como ficou.
 - Todo agente e subagente do concierge é uma **pasta** ("formato pastinha"), no mesmo
   desenho do AgentAsFolder do harness Python `adam` (`../adam`, o "projeto Python"), com
   o **conhecimento OKF** dentro dela. Nada de agente em código Go.
-- **Anatomia da pasta** (`okf/agentes/<nome>/`): na raiz `agent.yaml` (nome, tipo
+- **Anatomia da pasta** (`seeds/catalogo/agentes/<nome>/`): na raiz `agent.yaml` (nome, tipo
   `orquestrador | operador`, descricao, modelo, `recursos`), `persona.md` e `caso.yaml`;
   caixinhas `rules/` (output.md = contrato de saída; o resto é política), `workflows/`
   (principal.md + procedimentos), `routers/` (rotas.md + desambiguacao.md),
@@ -76,7 +76,7 @@ ficha. O texto abaixo descreve a anatomia como ficou.
   vínculos, conhecimento, projeção, rotas, escrita, catálogo) e a **interface de
   cadastro** (seção 7). O harness Eino receberá a **projeção** da pasta como instrução
   do agente e as caixinhas de capacidade como tools.
-- Agentes já cadastrados em `okf/`: **concierge** (orquestrador) com os subagentes
+- Agentes já cadastrados em `seeds/catalogo/`: **concierge** (orquestrador) com os subagentes
   **observador-sessao** (1.6), **regimento** e **faq**.
 
 ### 1.3 Canal: emulação do ATENDE (contrato real recebido em 2026-10-17)
@@ -212,7 +212,7 @@ conhecimento por condomínio (pasta de overlay no carregador OKF).
 `rules/politicas.md` e `evals/`: listar-unidades, reserva-area-comum,
 atualizacao-cadastral, agendar-mudanca, comunicar-obra, encomendas (Gruvi) e
 codigo-retirada (Gruvi), além de faq, regimento e liberacao-visitante. As rotas estão em
-`concierge/routers/rotas.md`; o instantâneo `okf/nexus/cond-001.yaml` ganhou as
+`concierge/routers/rotas.md`; o instantâneo `seeds/catalogo/nexus/cond-001.yaml` ganhou as
 descrições semânticas de `catalog/resources.yaml` e os recursos do BFF Gruvi
 (`visitantes.motivos`, `encomendas.listar`, `encomendas.codigo`). O executor dos passos
 do `caso.yaml` no harness continua em aberto: hoje o subagente segue o workflow narrado.
@@ -426,7 +426,7 @@ formato de pasta do AgentAsFolder com o conhecimento tipado dentro (seção 1.2)
 ## 6. Estado e próximos passos
 
 Feito em 2026-10-16: módulo Go `go-concierge`, pacote `internal/core/catalogo/arquivos` com testes, a
-interface `okf-admin` (seção 7) e o catálogo de exemplo em `okf/`. Falta: as instruções
+interface `okf-admin` (seção 7) e o catálogo de exemplo em `seeds/catalogo/`. Falta: as instruções
 do emulador do ATENDE (1.3); depois, na ordem, o harness Eino (tools + projeção dos
 agentes OKF), a sessão com pendências, o catálogo de casos de uso YAML e o Admin da
 administradora (1.4), que passa a incluir esta interface como a seção "Skills".
@@ -445,7 +445,7 @@ ATENDE, seção 1.3).
 - **Recursos do Nexus** (lateral): a lista da account por classe (leitura, conhecimento,
   memória, agentes utilitários, escrita), com interruptor "este agente usa" que grava
   `agent.yaml → recursos`; escrita não tem interruptor (entra pelo `caso.yaml`). Fonte:
-  Nexus ao vivo (`NEXUS_BASE_URL`) ou instantâneo `okf/nexus/<account>.yaml`.
+  Nexus ao vivo (`NEXUS_BASE_URL`) ou instantâneo `seeds/catalogo/nexus/<account>.yaml`.
 - **Ficha do agente**: problemas (erro/aviso com solução), identidade (`agent.yaml`),
   **persona** (própria ou herdada, editável), **caso de uso** (passos em linha do tempo,
   com a escrita marcada), **recursos que usa** (declarados, com classe e estado),

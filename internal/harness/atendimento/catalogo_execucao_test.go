@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	corecatalogo "go-concierge/internal/core/catalogo"
+	okf "go-concierge/internal/core/catalogo/arquivos"
 	"go-concierge/internal/harness/catalogo"
 	"go-concierge/internal/harness/conteudo"
 )
@@ -25,7 +26,7 @@ func (fonteDePedidosIndisponivel) Carregar(context.Context, string, *int) (conte
 
 func TestPedidosManuaisNaoUsamCatalogoAntigoQuandoFonteFalha(t *testing.T) {
 	svc, _, _ := servicoComPedidos(t)
-	sess := falar(t, svc, "pedido-antes-da-falha", "quero reservar o salão")
+	sess := falar(t, svc, "pedido-antes-da-falha", "quero solicitar a opção verde")
 	protocolo := ultimoConcierge(sess).Pedidos[0].Protocolo
 	svc.Catalogos = fonteDePedidosIndisponivel{}
 	if _, _, err := svc.Carteira(t.Context(), contatoDeTeste(t, "adm-a")); err == nil {
@@ -38,9 +39,9 @@ func TestPedidosManuaisNaoUsamCatalogoAntigoQuandoFonteFalha(t *testing.T) {
 
 func TestPedidosManuaisUsamContratoDoRetratoAtual(t *testing.T) {
 	svc, _, _ := servicoComPedidos(t)
-	sess := falar(t, svc, "pedido-inicial", "quero reservar o salão")
+	sess := falar(t, svc, "pedido-inicial", "quero solicitar a opção verde")
 	protocolo := ultimoConcierge(sess).Pedidos[0].Protocolo
-	arquivos, err := corecatalogo.LerDisco(filepath.Join(raizDoRepo(t), "okf"))
+	arquivos, err := corecatalogo.LerDisco(svc.Cat.(*okf.Catalogo).Root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +49,7 @@ func TestPedidosManuaisUsamContratoDoRetratoAtual(t *testing.T) {
 	for _, arquivo := range arquivos {
 		retrato.Arquivos[arquivo.Caminho] = arquivo.Conteudo
 	}
-	caminho := "agentes/concierge/agentes/reserva-area-comum/caso.yaml"
+	caminho := "agentes/concierge/agentes/solicitacao-teste/caso.yaml"
 	caso := string(retrato.Arquivos[caminho])
 	caso = strings.Replace(caso, "params:\n", "params:\n  - name: observacao\n    title: Observação atualizada\n    ask: Qual observação?\n", 1)
 	caso = strings.Replace(caso, "- collect: [data]", "- collect: [data, observacao]", 1)
@@ -59,13 +60,13 @@ func TestPedidosManuaisUsamContratoDoRetratoAtual(t *testing.T) {
 		t.Fatal(err)
 	}
 	achou := false
-	for _, slot := range slots["reserva_area_comum"] {
+	for _, slot := range slots["solicitacao_teste"] {
 		if slot.Nome == "observacao" {
 			achou = true
 		}
 	}
 	if !achou {
-		t.Fatalf("novo campo não apareceu: %+v", slots["reserva_area_comum"])
+		t.Fatalf("novo campo não apareceu: %+v", slots["solicitacao_teste"])
 	}
 	_, p, _, err := svc.PreencherPedido(t.Context(), sess.ID, protocolo, "Ana", map[string]any{"observacao": "Ligar antes"}, false)
 	if err != nil || p == nil || p.Valores["observacao"] != "Ligar antes" {
@@ -79,7 +80,7 @@ func (f *catalogoDadosTeste) CatalogoDoEscopo(_ context.Context, empresa string,
 }
 
 func TestProcessarComCatalogoEmMemoriaSemDiretorioDeRuntime(t *testing.T) {
-	arquivos, err := corecatalogo.LerDisco(filepath.Join(raizDoRepo(t), "okf"))
+	arquivos, err := corecatalogo.LerDisco(filepath.Join(raizDoRepo(t), "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}

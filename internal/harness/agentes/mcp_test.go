@@ -148,8 +148,8 @@ func TestChamarRecursoDoCatalogoMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reservas := ag.Subagentes["reserva-area-comum"]
-	out := chama(t, reservas, "chamar_recurso", map[string]any{"nome": "unidades.listar", "params": map[string]any{"filter": "x"}})
+	solicitacao := ag.Subagentes["solicitacao-teste"]
+	out := chama(t, solicitacao, "chamar_recurso", map[string]any{"nome": "unidades.listar", "params": map[string]any{"filter": "x"}})
 	if erroDe(out) != "" || out["origem"] != "mcp" {
 		t.Fatalf("esperava execução pelo MCP; veio %v", out)
 	}
@@ -162,7 +162,7 @@ func TestChamarRecursoDoCatalogoMCP(t *testing.T) {
 	}
 
 	fake.erro = true
-	out = chama(t, reservas, "chamar_recurso", map[string]any{"nome": "unidades.listar"})
+	out = chama(t, solicitacao, "chamar_recurso", map[string]any{"nome": "unidades.listar"})
 	if !strings.Contains(erroDe(out), "recusou") || !strings.Contains(erroDe(out), "token expirado") {
 		t.Fatalf("isError do MCP devia virar erro de uso; veio %v", out)
 	}
@@ -171,7 +171,7 @@ func TestChamarRecursoDoCatalogoMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out = chama(t, ag2.Subagentes["reserva-area-comum"], "chamar_recurso", map[string]any{"nome": "unidades.listar"})
+	out = chama(t, ag2.Subagentes["solicitacao-teste"], "chamar_recurso", map[string]any{"nome": "unidades.listar"})
 	if !strings.Contains(erroDe(out), "indisponível") {
 		t.Fatalf("sem cliente MCP o recurso do catálogo MCP fica indisponível; veio %v", out)
 	}

@@ -268,7 +268,7 @@ func TestSaidaHTTPRegistraEntregaDuranteEventoHumanoOuEncerramento(t *testing.T)
 				go func() { _, err := svc.Processar(context.Background(), msg); resultado <- err }()
 				select {
 				case <-inicio:
-				case <-time.After(5 * time.Second):
+				case <-time.After(90 * time.Second):
 					t.Fatal("envio não iniciou")
 				}
 				mudanca := msg

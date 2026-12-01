@@ -20,7 +20,7 @@ import (
 
 const (
 	relConcierge = "agentes/concierge"
-	relMudanca   = "agentes/concierge/agentes/agendar-mudanca"
+	relVisitante = "agentes/concierge/agentes/liberacao-visitante"
 )
 
 func gravarArquivo(t *testing.T, raiz, rel, conteudo string) {

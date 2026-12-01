@@ -1,12 +1,15 @@
 package conciergeapi
 
 import (
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"go-concierge/internal/core/banco/bancotest"
+	"go-concierge/internal/core/catalogo"
 )
 
 func TestBootstrapAtendeDevSemeiaCanalECasosNaPrimeiraCriacao(t *testing.T) {
@@ -201,5 +204,82 @@ func TestBootstrapAtendeDevNaoSemeiaForaDeDev(t *testing.T) {
 	}
 	if channels != 0 || companyUseCases != 0 {
 		t.Fatalf("seed ocorreu fora de dev: channels=%d company_use_cases=%d", channels, companyUseCases)
+	}
+}
+
+func TestBootstrapCatalogoRealNoBancoVazioEReinicio(t *testing.T) {
+	db := bancotest.Novo(t)
+	raiz := filepath.Join("..", "..", "..", "..", "seeds", "catalogo")
+	if _, err := abrirCatalogo(raiz, db); err != nil {
+		t.Fatal(err)
+	}
+	cfg := configBootstrapDev{CompanyID: "empresa-seed", Tenant: "tenant-seed", Telefone: "5511999999999", APIBaseURL: "https://atende.test/v2", APIKey: "seed", WebhookSecret: "seed"}
+	if err := semearBootstrapDevAtende(t.Context(), "dev", true, db, cfg); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Pool.Query(t.Context(), `SELECT u.id, c.enabled FROM use_cases u JOIN company_use_cases c ON c.use_case_id=u.id WHERE c.company_id=$1 ORDER BY u.id`, cfg.CompanyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		var enabled bool
+		if err := rows.Scan(&id, &enabled); err != nil {
+			t.Fatal(err)
+		}
+		if !enabled {
+			t.Fatalf("caso %s desativado", id)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	if !slices.Equal(ids, []string{"codigo_retirada", "encomendas", "liberacao_visitante", "listar_unidade"}) {
+		t.Fatalf("casos habilitados: %v", ids)
+	}
+	var total int
+	if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM use_cases`).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != 4 {
+		t.Fatalf("total de casos: %d", total)
+	}
+	pg := catalogo.NovoPostgres(db.Ent)
+	const caminho = "agentes/concierge/persona.md"
+	if _, err := pg.Substituir(t.Context(), []catalogo.Arquivo{{Caminho: caminho, Conteudo: []byte("edição no banco")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(t.Context(), `UPDATE company_use_cases SET enabled=false WHERE company_id=$1 AND use_case_id='encomendas'`, cfg.CompanyID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(t.Context(), `DELETE FROM company_use_cases WHERE company_id=$1 AND use_case_id='codigo_retirada'`, cfg.CompanyID); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := abrirCatalogo(raiz, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := semearBootstrapDevAtende(t.Context(), "dev", true, db, cfg); err != nil {
+		t.Fatal(err)
+	}
+	persona, err := cat.LerArquivo("agentes/concierge", "persona.md")
+	if err != nil || string(persona) != "edição no banco" {
+		t.Fatalf("edição perdida: %q, %v", persona, err)
+	}
+	var enabled bool
+	if err := db.Pool.QueryRow(t.Context(), `SELECT enabled FROM company_use_cases WHERE company_id=$1 AND use_case_id='encomendas'`, cfg.CompanyID).Scan(&enabled); err != nil {
+		t.Fatal(err)
+	}
+	if enabled {
+		t.Fatal("caso desativado foi reativado")
+	}
+	if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM company_use_cases WHERE company_id=$1 AND use_case_id='codigo_retirada'`, cfg.CompanyID).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != 0 {
+		t.Fatal("caso removido foi restaurado")
 	}
 }

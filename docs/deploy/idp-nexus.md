@@ -66,7 +66,7 @@ Como foi conferido: a config e as regras foram carregadas em um Oathkeeper `v25.
 | Login do Studio no navegador | o Studio ainda não obtém o JWT do Auth0 sozinho. Ele abre (arquivos estáticos), mas as chamadas a `/api` levam 401 do proxy. Falta um fluxo de login no front |
 | `/metrics` e ServiceMonitor | o serviço ainda não expõe `/metrics`. Sem HPA, PDB do app e dashboard pelo mesmo motivo e porque roda com uma réplica |
 | Mais de uma réplica | cache em processo (regras dos ganchos, memória, pedidos, mapeamento): uma segunda réplica serviria dado velho após escrita na outra. Exige invalidação compartilhada |
-| Servidor MCP legado em Node (`mcp/`) | fora da imagem. `MCP_URL` fica vazio; os recursos vêm do Nexus ou do instantâneo `okf/nexus/<account>.yaml`. Sem `MCP_URL` o serviço também não monta o token B2C que o Gruvi usaria |
+| Servidor MCP legado em Node (`mcp/`) | fora da imagem. `MCP_URL` fica vazio; os recursos vêm do Nexus ou do instantâneo `seeds/catalogo/nexus/<account>.yaml`. Sem `MCP_URL` o serviço também não monta o token B2C que o Gruvi usaria |
 | Staging e prod | os hosts, namespaces e o patch de host do Ingress por ambiente ainda não foram definidos. Dois Ingress com o mesmo host no `idp-shared` disputariam o tráfego |
 | Preview por branch | o `deploy-branch.yml` existe, mas o preview usa o mesmo segredo e banco do dev e aplica as migrations da branch nele. Use com cuidado |
 

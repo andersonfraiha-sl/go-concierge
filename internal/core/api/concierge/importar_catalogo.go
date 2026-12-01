@@ -28,7 +28,7 @@ func importarCatalogo(args []string, saida, erro io.Writer) int {
 		fmt.Fprintln(erro, "Arquivos da pasta são gravados no catálogo; arquivos e casos ausentes são preservados.")
 		fs.PrintDefaults()
 	}
-	dir := fs.String("dir", "okf", "pasta com agentes/ e nexus/")
+	dir := fs.String("dir", "seeds/catalogo", "pasta com agentes/ e nexus/")
 	dotenv := fs.String("env", ".env", "arquivo NOME=valor com DATABASE_URL")
 	if err := fs.Parse(args); err != nil {
 		return 2

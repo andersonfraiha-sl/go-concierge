@@ -35,7 +35,7 @@ data:
   ATENDE_API_BASE_URL: ""
 
   # Catálogo MCP. Vazio: o servidor MCP legado (Node, mcp/) não vai na imagem. Sem ele os
-  # recursos vêm do Nexus ou do instantâneo okf/nexus/<account>.yaml.
+  # recursos vêm do Nexus ou do instantâneo seeds/catalogo/nexus/<account>.yaml.
   MCP_URL: ""
   MCP_AUTH: "b2c"
   MCP_B2C_URL: "https://api.superlogica.com/spaces/v1"
