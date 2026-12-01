@@ -27,7 +27,6 @@ var ErrVisibilidadeInvalida = conteudo.ErrVisibilidadeInvalida
 type Textos = conteudo.Textos
 
 var TextosNoCaso = conteudo.TextosNoCaso
-var chavesDoCaso = conteudo.ChavesDoCaso
 
 type Caso = conteudo.Caso
 type CasoParam = conteudo.CasoParam
@@ -38,12 +37,9 @@ const LimiteDoResumo = conteudo.LimiteDoResumo
 
 var ResumoDe = conteudo.ResumoDe
 
-const nivelErro = conteudo.NivelErro
-
 type ProblemaFluxo = conteudo.ProblemaFluxo
 
 var ValidarFluxo = conteudo.ValidarFluxo
-var problemasDeBlocos = conteudo.ProblemasDeBlocos
 var Reclassificar = conteudo.Reclassificar
 var FerramentasDesconhecidas = conteudo.FerramentasDesconhecidas
 var EscritaPeloNome = conteudo.EscritaPeloNome
@@ -69,10 +65,7 @@ type SaidaCampo = conteudo.SaidaCampo
 type ParamMeta = conteudo.ParamMeta
 type RecursoDeclarado = conteudo.RecursoDeclarado
 
-const passosIntro = conteudo.PassosIntro
-
 var GerarPrincipal = conteudo.GerarPrincipal
-var colapsar = conteudo.Colapsar
 
 type Procedimento = conteudo.Procedimento
 type SkillEfetiva = conteudo.SkillEfetiva
@@ -98,12 +91,5 @@ const IDDaResposta = conteudo.IDDaResposta
 
 var FluxoDeYAML = conteudo.FluxoDeYAML
 var AplicarFluxo = conteudo.AplicarFluxo
-var substituirChaves = conteudo.SubstituirChaves
-var codificarCaso = conteudo.CodificarCaso
 
-type par = conteudo.Par
-type seq = conteudo.Seq
-type lista = conteudo.Lista
-
-var noDe = conteudo.NoDe
 var FixarIDsNoCaso = conteudo.FixarIDsNoCaso

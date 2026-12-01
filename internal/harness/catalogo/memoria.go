@@ -13,18 +13,19 @@ import (
 
 type Catalogo struct {
 	Root     string
-	arquivos fstest.MapFS
+	arquivos fs.FS
 	Recursos func() []Recurso
 }
 
 func Novo(arquivos map[string][]byte, recursos []conteudo.Recurso, conferir bool) (*Catalogo, error) {
-	c := &Catalogo{Root: "/catalogo", arquivos: make(fstest.MapFS, len(arquivos))}
+	mapa := make(fstest.MapFS, len(arquivos))
 	for nome, dados := range arquivos {
 		if !fs.ValidPath(nome) || strings.ContainsAny(nome, "\\:\x00") || nome == "." || (!strings.HasPrefix(nome, "agentes/") && !strings.HasPrefix(nome, "nexus/")) {
 			return nil, fmt.Errorf("caminho inválido no catálogo: %q", nome)
 		}
-		c.arquivos[nome] = &fstest.MapFile{Data: append([]byte(nil), dados...)}
+		mapa[nome] = &fstest.MapFile{Data: append([]byte(nil), dados...)}
 	}
+	c := &Catalogo{Root: "/catalogo", arquivos: mapa}
 	if conferir {
 		copia := append([]conteudo.Recurso(nil), recursos...)
 		c.Recursos = func() []Recurso { return copia }

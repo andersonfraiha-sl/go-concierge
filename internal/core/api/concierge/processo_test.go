@@ -3,6 +3,7 @@ package conciergeapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"net"
@@ -129,7 +130,7 @@ func TestProcessoConciergeUsaDadosHTTPNoBootEEncerra(t *testing.T) {
 	for {
 		var dados []byte
 		err := b.Pool.QueryRow(t.Context(), `SELECT data FROM sessions WHERE company_id=$1 AND channel_id=$2 AND protocol=$3`, "empresa", canal, aceite.Protocol).Scan(&dados)
-		if err != nil && err != pgx.ErrNoRows {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			t.Fatal(err)
 		}
 		if err == nil {
