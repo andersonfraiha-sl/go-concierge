@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	"go-concierge/internal/core/administracao/regras"
-	"go-concierge/internal/core/clientes/mcp"
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/fixos"
 	"go-concierge/internal/harness/ganchos/ganchostest"
+	"go-concierge/internal/harness/provedores/mcp"
 	"go-concierge/internal/recurso"
 )
 
@@ -73,7 +73,7 @@ func TestGanchosVeemAsTresEntradasDoInvocador(t *testing.T) {
 		[]ganchos.Gancho[ganchos.DepoisDaFerramenta]{ganchostest.Gancho("depois", depois)},
 	)
 	c := novoCenarioGanchos(t, conjunto, &mcpFalso{})
-	reservas, visita := c.ag.Subagentes["reserva-area-comum"], c.ag.Subagentes["liberacao-visitante"]
+	solicitacao, visita := c.ag.Subagentes["solicitacao-teste"], c.ag.Subagentes["liberacao-visitante"]
 	ctx := context.Background()
 
 	entradas := []struct {
@@ -81,10 +81,10 @@ func TestGanchosVeemAsTresEntradasDoInvocador(t *testing.T) {
 		invocar func() (map[string]any, error)
 	}{
 		{"chamarRecurso", func() (map[string]any, error) {
-			return reservas.chamarRecurso(ctx, &argsRecurso{Nome: "unidades.listar"})
+			return solicitacao.chamarRecurso(ctx, &argsRecurso{Nome: "unidades.listar"})
 		}},
 		{"InvocarRecurso", func() (map[string]any, error) {
-			return reservas.InvocarRecurso(ctx, "unidades.listar", nil, "")
+			return solicitacao.InvocarRecurso(ctx, "unidades.listar", nil, "")
 		}},
 		{"ExecutarPassoCaso", func() (map[string]any, error) {
 			return visita.ExecutarPassoCaso(ctx, ferramentaMotivos, map[string]any{"filter_visitor_type": "GUEST"}, "")
@@ -109,7 +109,7 @@ func TestGanchosAliasUnidadesListar(t *testing.T) {
 	c := novoCenarioGanchos(t, comRegras([]ganchos.Gancho[ganchos.AntesDaFerramenta]{ganchostest.Gancho("antes", roteiro)}, nil), &mcpFalso{})
 	params := map[string]any{"companyId": "9999", "filter_mobile_number": "000", "filter": map[string]any{"mobile-number": "000"}}
 
-	out, err := c.ag.Subagentes["reserva-area-comum"].InvocarRecurso(context.Background(), "unidades.listar", params, "")
+	out, err := c.ag.Subagentes["solicitacao-teste"].InvocarRecurso(context.Background(), "unidades.listar", params, "")
 	if err != nil || erroDe(out) != "" {
 		t.Fatalf("alias: %v %v", out, err)
 	}
@@ -133,7 +133,7 @@ func TestGanchosDecisaoAntesDaFerramenta(t *testing.T) {
 		decisoes []ganchos.Decisao
 		querErro string
 	}{
-		{"bloquear devolve o texto do gancho", []ganchos.Decisao{{Tipo: ganchos.Bloquear, Motivo: "reserva só até 22h"}}, "reserva só até 22h"},
+		{"bloquear devolve o texto do gancho", []ganchos.Decisao{{Tipo: ganchos.Bloquear, Motivo: "solicitação só até 22h"}}, "solicitação só até 22h"},
 		{"confirmar junta as perguntas", []ganchos.Decisao{
 			{Tipo: ganchos.Confirmar, Motivo: "é para hoje?"},
 			{Tipo: ganchos.Confirmar, Motivo: "são duas pessoas?"},
@@ -149,7 +149,7 @@ func TestGanchosDecisaoAntesDaFerramenta(t *testing.T) {
 			col := &coletor{transbordo: new(string)}
 			ctx := context.WithValue(context.Background(), chaveColetor{}, col)
 
-			out, err := c.ag.Subagentes["reserva-area-comum"].chamarRecurso(ctx, &argsRecurso{Nome: "unidades.listar"})
+			out, err := c.ag.Subagentes["solicitacao-teste"].chamarRecurso(ctx, &argsRecurso{Nome: "unidades.listar"})
 			if err != nil || erroDe(out) != tt.querErro {
 				t.Fatalf("erro %q, quer %q (err=%v)", erroDe(out), tt.querErro, err)
 			}
@@ -168,9 +168,9 @@ func TestGanchosPIINoResultadoENosParams(t *testing.T) {
 		ferramentaEmpresa: resultadoTexto(`{"morador":{"cpf":"` + cpfValido + `"}}`),
 	}}
 	c := novoCenarioGanchos(t, ganchos.NovoConjunto(fixos.Todos(), nil), fake)
-	reservas := c.ag.Subagentes["reserva-area-comum"]
+	solicitacao := c.ag.Subagentes["solicitacao-teste"]
 
-	out, err := reservas.InvocarRecurso(context.Background(), "unidades.listar", nil, "")
+	out, err := solicitacao.InvocarRecurso(context.Background(), "unidades.listar", nil, "")
 	if err != nil || erroDe(out) != "" {
 		t.Fatalf("leitura: %v %v", out, err)
 	}
@@ -182,7 +182,7 @@ func TestGanchosPIINoResultadoENosParams(t *testing.T) {
 		t.Fatal("o valor do CPF fica no cofre do turno")
 	}
 
-	if _, err := reservas.InvocarRecurso(context.Background(), "unidades.listar", map[string]any{"document": "«cpf:1»"}, ""); err != nil {
+	if _, err := solicitacao.InvocarRecurso(context.Background(), "unidades.listar", map[string]any{"document": "«cpf:1»"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := fake.argsPorNome[ferramentaEmpresa]["document"]; got != cpfValido {
@@ -302,7 +302,7 @@ func TestErroDoMCPSaiMascarado(t *testing.T) {
 	}}
 	c := novoCenarioGanchos(t, ganchos.NovoConjunto(fixos.Todos(), nil), fake)
 
-	out, err := c.ag.Subagentes["reserva-area-comum"].InvocarRecurso(context.Background(), "unidades.listar", nil, "")
+	out, err := c.ag.Subagentes["solicitacao-teste"].InvocarRecurso(context.Background(), "unidades.listar", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,13 +344,13 @@ func TestChamadasParalelasNoMesmoTurno(t *testing.T) {
 	}
 	col := &coletor{transbordo: new(string)}
 	ctx := context.WithValue(context.Background(), chaveColetor{}, col)
-	reservas := ag.Subagentes["reserva-area-comum"]
+	solicitacao := ag.Subagentes["solicitacao-teste"]
 
 	saidas := make([]map[string]any, chamadas)
 	var wg sync.WaitGroup
 	for i := range chamadas {
 		wg.Go(func() {
-			saidas[i], _ = reservas.chamarRecurso(ctx, &argsRecurso{Nome: "unidades.listar"})
+			saidas[i], _ = solicitacao.chamarRecurso(ctx, &argsRecurso{Nome: "unidades.listar"})
 		})
 	}
 	wg.Wait()
@@ -389,7 +389,7 @@ func novaConversaComRegra(t *testing.T, ferramenta, pergunta string) *conversaCo
 	return &conversaComRegra{t: t, conjunto: ganchostest.Conjunto(fixos.Todos(), indice), fake: &mcpFalso{}}
 }
 
-// falar chama o recurso como o subagente da reserva, num turno novo, com a fala do morador.
+// falar chama o recurso como o subagente sintético, num turno novo, com a fala do morador.
 func (c *conversaComRegra) falar(mensagem, recurso string, params map[string]any) saida {
 	c.t.Helper()
 	var confirmadas []string
@@ -402,7 +402,7 @@ func (c *conversaComRegra) falar(mensagem, recurso string, params map[string]any
 		c.t.Fatal(err)
 	}
 	ctx := context.WithValue(context.Background(), chaveColetor{}, &coletor{mensagem: mensagem, transbordo: new(string)})
-	out, err := ag.Subagentes["reserva-area-comum"].chamarRecurso(ctx, &argsRecurso{Nome: recurso, Params: params})
+	out, err := ag.Subagentes["solicitacao-teste"].chamarRecurso(ctx, &argsRecurso{Nome: recurso, Params: params})
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -430,20 +430,20 @@ func TestRegraQuePedeConfirmacaoPassaComOSimDoTurnoSeguinte(t *testing.T) {
 // Caminho do modelo, escrita: o primeiro sim responde o escrita_confirmada e só então a
 // regra pergunta; o sim seguinte responde a regra e a escrita passa pelos dois.
 func TestRegraQueConfirmaEscritaPerguntaDepoisDoSimDaEscrita(t *testing.T) {
-	const pergunta = "Já é tarde, quer mesmo reservar assim?"
-	c := novaConversaComRegra(t, "areas.reservar", pergunta)
-	params := map[string]any{"area": "salao", "data": "2026-11-15", "unidade": "109"}
+	const pergunta = "Já é tarde, confirma a solicitação?"
+	c := novaConversaComRegra(t, "solicitacoes.executar", pergunta)
+	params := map[string]any{"opcao": "verde", "data": "2026-11-15", "unidade": "109"}
 
-	if out := c.falar("quero reservar o salão dia 15", "areas.reservar", params); !strings.Contains(erroDe(out), "exige a confirmação explícita") {
+	if out := c.falar("quero solicitar a opção verde dia 15", "solicitacoes.executar", params); !strings.Contains(erroDe(out), "exige a confirmação explícita") {
 		t.Fatalf("sem sim, o escrita_confirmada segura primeiro: %q", erroDe(out))
 	}
-	if out := c.falar("sim", "areas.reservar", params); erroDe(out) != pergunta {
+	if out := c.falar("sim", "solicitacoes.executar", params); erroDe(out) != pergunta {
 		t.Fatalf("depois do sim da escrita, a regra pergunta: %q", erroDe(out))
 	}
-	if out := c.falar("sim", "areas.reservar", params); erroDe(out) != "" {
+	if out := c.falar("sim", "solicitacoes.executar", params); erroDe(out) != "" {
 		t.Fatalf("o sim à pergunta da regra deixa a escrita passar: %q", erroDe(out))
 	}
-	if out := c.falar("sim", "areas.reservar", params); erroDe(out) != pergunta {
+	if out := c.falar("sim", "solicitacoes.executar", params); erroDe(out) != pergunta {
 		t.Fatalf("a pergunta respondida vale uma vez: um novo sim sem pergunta antes volta a perguntar: %q", erroDe(out))
 	}
 }

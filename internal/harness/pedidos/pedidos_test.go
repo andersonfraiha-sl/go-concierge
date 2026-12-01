@@ -10,6 +10,7 @@ import (
 	"time"
 
 	okf "go-concierge/internal/core/catalogo/arquivos"
+	harnesstest "go-concierge/internal/harness/testutil"
 )
 
 // ambienteFalso devolve listas fixas e registra as execuções (com a confirmação recebida).
@@ -24,9 +25,9 @@ func (a *ambienteFalso) Chamar(_ context.Context, agente, recurso string, params
 	switch recurso {
 	case "unidades.listar":
 		return a.unidades, nil
-	case "areas.listar":
-		return []any{map[string]any{"id": "churrasqueira", "nome": "Churrasqueira"}, map[string]any{"id": "salao", "nome": "Salão de festas"}}, nil
-	case "areas.reservar":
+	case "opcoes.listar":
+		return []any{map[string]any{"id": "azul", "nome": "Opção azul"}, map[string]any{"id": "verde", "nome": "Opção verde"}}, nil
+	case "solicitacoes.executar":
 		a.confirms = append(a.confirms, confirmacao)
 		if confirmacao == "" {
 			return nil, errors.New("escrita sem confirmação")
@@ -36,9 +37,9 @@ func (a *ambienteFalso) Chamar(_ context.Context, agente, recurso string, params
 	return nil, errors.New("recurso desconhecido: " + recurso)
 }
 
-func casoReserva(t *testing.T) *Contrato {
+func casoSintetico(t *testing.T) *Contrato {
 	t.Helper()
-	c, err := okf.LoadCaso(filepath.Join("..", "..", "..", "okf", "agentes", "concierge", "agentes", "reserva-area-comum", "caso.yaml"))
+	c, err := okf.LoadCaso(harnesstest.CasoArquivo(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +50,14 @@ func casoReserva(t *testing.T) *Contrato {
 	return ct
 }
 
-// O contrato da reserva: unidade e área (choose) + data (collect, date), confirm e escrita.
-func TestContratoDaReserva(t *testing.T) {
-	ct := casoReserva(t)
-	if strings.Join(ct.Ordem, ",") != "unidade,area,data" {
+// O contrato sintético reúne escolha, coleta, confirmação e escrita.
+func TestContratoSintetico(t *testing.T) {
+	ct := casoSintetico(t)
+	if strings.Join(ct.Ordem, ",") != "unidade,opcao,data" {
 		t.Fatalf("ordem dos slots: %v", ct.Ordem)
 	}
-	if ct.Slots["data"].Tipo != "date" || ct.Slots["unidade"].Reuse != "always" || ct.Slots["area"].De != "areas" {
-		t.Fatalf("slots: %+v %+v", ct.Slots["data"], ct.Slots["area"])
+	if ct.Slots["data"].Tipo != "date" || ct.Slots["unidade"].Reuse != "always" || ct.Slots["opcao"].De != "opcoes" {
+		t.Fatalf("slots: %+v %+v", ct.Slots["data"], ct.Slots["opcao"])
 	}
 	tipos := []string{}
 	for _, p := range ct.Passos {
@@ -139,16 +140,16 @@ func TestIDFastpassElegivelRespeitaLimitesNumericosSeguros(t *testing.T) {
 	}
 }
 
-// Ciclo completo em código: uma unidade (escolhida sozinha), duas áreas (pergunta com
+// Ciclo completo em código: uma unidade (escolhida sozinha), duas opções (pergunta com
 // opções), data validada, confirmação e escrita com o sim; estados decididos pelos
 // parâmetros, não pelo texto.
-func TestMotorDaReserva(t *testing.T) {
+func TestMotorDoCasoSintetico(t *testing.T) {
 	Agora = func() time.Time { return time.Date(2026, 10, 28, 12, 0, 0, 0, time.Local) }
 	defer func() { Agora = time.Now }()
-	ct := casoReserva(t)
+	ct := casoSintetico(t)
 	amb := &ambienteFalso{unidades: []any{map[string]any{"id": "109", "label": "Jataí - 101"}}}
 	cart := &Carteira{AdministradoraID: "adm-a", Telefone: "5511999"}
-	p := cart.Novo(ct, "reserva-area-comum", "101", Origem{ProtocoloAtende: "ATD-1"})
+	p := cart.Novo(ct, "solicitacao-teste", "101", Origem{ProtocoloAtende: "ATD-1"})
 	if p.AdministradoraID != "adm-a" || p.CondominioID != "101" {
 		t.Fatalf("escopo do pedido: %+v", p)
 	}
@@ -158,21 +159,21 @@ func TestMotorDaReserva(t *testing.T) {
 	ctx := context.Background()
 
 	s := Avancar(ctx, ct, p, cart, amb)
-	if s.Tipo != "pergunta" || s.Slot != "area" || len(s.Opcoes) != 2 || !strings.Contains(s.Texto, "1) Churrasqueira") {
-		t.Fatalf("devia perguntar a área com opções: %+v", s)
+	if s.Tipo != "pergunta" || s.Slot != "opcao" || len(s.Opcoes) != 2 || !strings.Contains(s.Texto, "1) Opção azul") {
+		t.Fatalf("devia perguntar a opção com opções: %+v", s)
 	}
 	if p.Valores["unidade"] != "109" || p.Origens["unidade"] != OrigemSistema {
 		t.Fatalf("uma só unidade entra sozinha: %+v", p.Valores)
 	}
-	if rej := Aplicar(ct, p, map[string]any{"area": "piscina"}, OrigemMorador); rej["area"] == "" {
+	if rej := Aplicar(ct, p, map[string]any{"opcao": "piscina"}, OrigemMorador); rej["opcao"] == "" {
 		t.Fatalf("piscina não é opção: %v", rej)
 	}
 	s = Avancar(ctx, ct, p, cart, amb)
-	if s.Tipo != "pergunta" || s.Slot != "area" || p.Pendencia.Vezes != 2 || !strings.Contains(s.Texto, "Não consegui usar a resposta") {
+	if s.Tipo != "pergunta" || s.Slot != "opcao" || p.Pendencia.Vezes != 2 || !strings.Contains(s.Texto, "Não consegui usar a resposta") {
 		t.Fatalf("pergunta repetida com a correção: %+v vezes=%d", s, p.Pendencia.Vezes)
 	}
-	if rej := Aplicar(ct, p, map[string]any{"area": "salão"}, OrigemMorador); len(rej) != 0 || p.Valores["area"] != "salao" || p.Rotulos["area"] != "Salão de festas" {
-		t.Fatalf("salão casa com a opção pelo rótulo: %v %+v", rej, p.Valores)
+	if rej := Aplicar(ct, p, map[string]any{"opcao": "Opção verde"}, OrigemMorador); len(rej) != 0 || p.Valores["opcao"] != "verde" || p.Rotulos["opcao"] != "Opção verde" {
+		t.Fatalf("a resposta casa com a opção pelo rótulo: %v %+v", rej, p.Valores)
 	}
 	s = Avancar(ctx, ct, p, cart, amb)
 	if s.Tipo != "pergunta" || s.Slot != "data" {
@@ -185,7 +186,7 @@ func TestMotorDaReserva(t *testing.T) {
 		t.Fatalf("data normalizada: %v %+v", rej, p.Valores)
 	}
 	s = Avancar(ctx, ct, p, cart, amb)
-	if s.Tipo != "confirmar" || p.Estado != Confirmando || !strings.Contains(s.Texto, "Salão de festas em 15 de novembro de 2026 para Jataí - 101") {
+	if s.Tipo != "confirmar" || p.Estado != Confirmando || !strings.Contains(s.Texto, "Opção verde em 15 de novembro de 2026 para Jataí - 101") {
 		t.Fatalf("confirmação renderizada: %+v estado=%s", s, p.Estado)
 	}
 	if len(amb.confirms) != 0 {
@@ -200,7 +201,7 @@ func TestMotorDaReserva(t *testing.T) {
 		t.Fatalf("a escrita recebe a confirmação explícita: %v", amb.confirms)
 	}
 	// o que o morador já informou não é sobrescrito por extração de outra mensagem
-	if rej := Aplicar(ct, p, map[string]any{"area": "churrasqueira", "data": "2026-11-01"}, OrigemMorador); len(rej) != 0 || p.Valores["area"] != "salao" || p.Valores["data"] != "2026-11-15" {
+	if rej := Aplicar(ct, p, map[string]any{"opcao": "azul", "data": "2026-11-01"}, OrigemMorador); len(rej) != 0 || p.Valores["opcao"] != "verde" || p.Valores["data"] != "2026-11-15" {
 		t.Fatalf("valores do morador são estáveis: %v %+v", rej, p.Valores)
 	}
 	// o atendente pode corrigir
@@ -216,15 +217,15 @@ func TestMotorDaReserva(t *testing.T) {
 
 	// um segundo pedido reaproveita a unidade (reuse: always) mesmo com duas unidades
 	amb.unidades = append(amb.unidades, map[string]any{"id": "110", "label": "Jataí - 102"})
-	p2 := cart.Novo(ct, "reserva-area-comum", "101", Origem{})
+	p2 := cart.Novo(ct, "solicitacao-teste", "101", Origem{})
 	s = Avancar(ctx, ct, p2, cart, amb)
-	if p2.Valores["unidade"] != "109" || p2.Origens["unidade"] != OrigemMemoria || s.Slot != "area" {
+	if p2.Valores["unidade"] != "109" || p2.Origens["unidade"] != OrigemMemoria || s.Slot != "opcao" {
 		t.Fatalf("unidade reutilizada do pedido anterior: %+v %+v", p2.Valores, s)
 	}
 	// "não" na confirmação cancela
-	Aplicar(ct, p2, map[string]any{"area": "1", "data": "2026-12-01"}, OrigemMorador)
+	Aplicar(ct, p2, map[string]any{"opcao": "1", "data": "2026-12-01"}, OrigemMorador)
 	s = Avancar(ctx, ct, p2, cart, amb)
-	if s.Tipo != "confirmar" || p2.Rotulos["area"] != "Churrasqueira" {
+	if s.Tipo != "confirmar" || p2.Rotulos["opcao"] != "Opção azul" {
 		t.Fatalf("opção pelo número: %+v %v", s, p2.Rotulos)
 	}
 	Confirmar(p2, "nao", OrigemMorador)
@@ -234,16 +235,16 @@ func TestMotorDaReserva(t *testing.T) {
 }
 
 func TestRegrasExtrator(t *testing.T) {
-	ct := casoReserva(t)
+	ct := casoSintetico(t)
 	casos := []CasoResumo{{ID: ct.Caso.ID, Nome: ct.Caso.Name, Keywords: ct.Caso.Keywords, Slots: slots(ct)}}
 	r := Regras{}
-	ex, _ := r.Extrair(context.Background(), Entrada{Mensagem: "quero reservar a churrasqueira dia 15/11", Casos: casos})
-	if len(ex.Pedidos) != 1 || ex.Pedidos[0].Caso != "reserva_area_comum" || ex.Pedidos[0].Valores["data"] != "15/11" || ex.Restante != "" {
+	ex, _ := r.Extrair(context.Background(), Entrada{Mensagem: "quero solicitar a opção azul dia 15/11", Casos: casos})
+	if len(ex.Pedidos) != 1 || ex.Pedidos[0].Caso != "solicitacao_teste" || ex.Pedidos[0].Valores["data"] != "15/11" || ex.Restante != "" {
 		t.Fatalf("caso por palavra-chave e data: %+v", ex)
 	}
-	p := &Pedido{Protocolo: "P-1", Caso: ct.Caso.ID, Estado: Coletando, Pendencia: &Pendencia{Slot: "area"}}
-	ex, _ = r.Extrair(context.Background(), Entrada{Mensagem: "salão", Casos: casos, Abertos: []*Pedido{p}})
-	if len(ex.Pedidos) != 1 || ex.Pedidos[0].Protocolo != "P-1" || ex.Pedidos[0].Valores["area"] != "salão" {
+	p := &Pedido{Protocolo: "P-1", Caso: ct.Caso.ID, Estado: Coletando, Pendencia: &Pendencia{Slot: "opcao"}}
+	ex, _ = r.Extrair(context.Background(), Entrada{Mensagem: "verde", Casos: casos, Abertos: []*Pedido{p}})
+	if len(ex.Pedidos) != 1 || ex.Pedidos[0].Protocolo != "P-1" || ex.Pedidos[0].Valores["opcao"] != "verde" {
 		t.Fatalf("resposta à única pendência: %+v", ex)
 	}
 	p.Estado, p.Pendencia = Confirmando, nil
@@ -302,7 +303,7 @@ func TestEncomendasStatusOpcionalComDefaultWaiting(t *testing.T) {
 
 func casoEncomendas(t *testing.T) *Contrato {
 	t.Helper()
-	c, err := okf.LoadCaso(filepath.Join("..", "..", "..", "okf", "agentes", "concierge", "agentes", "encomendas", "caso.yaml"))
+	c, err := okf.LoadCaso(filepath.Join("..", "..", "..", "seeds", "catalogo", "agentes", "concierge", "agentes", "encomendas", "caso.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,13 +383,13 @@ func slots(ct *Contrato) []*Slot {
 }
 
 func TestResumoParaAtendente(t *testing.T) {
-	ct := casoReserva(t)
+	ct := casoSintetico(t)
 	var c Carteira
-	p := c.Novo(ct, "reserva-area-comum", "101", Origem{ProtocoloAtende: "ATD-9"})
-	p.Valor("area", "salao", "Salão de festas", OrigemMorador)
+	p := c.Novo(ct, "solicitacao-teste", "101", Origem{ProtocoloAtende: "ATD-9"})
+	p.Valor("opcao", "verde", "Opção verde", OrigemMorador)
 	p.Pendencia = &Pendencia{Slot: "data", Pergunta: "Para qual data? (dd/mm)", Vezes: 2, Motivo: "data inválida"}
 	r := ResumoParaAtendente(ct, p, []string{"morador: dia trinta e dois", "concierge: Não consegui usar a resposta"})
-	for _, trecho := range []string{p.Protocolo, "Reserva de Área Comum", "Área comum: Salão de festas", "Falta: Unidade; Data da reserva", "feita 2 vezes", "data inválida", "dia trinta e dois"} {
+	for _, trecho := range []string{p.Protocolo, "Solicitação de teste", "Opção: Opção verde", "Falta: Unidade; Data solicitada", "feita 2 vezes", "data inválida", "dia trinta e dois"} {
 		if !strings.Contains(r, trecho) {
 			t.Fatalf("resumo sem %q:\n%s", trecho, r)
 		}
@@ -397,11 +398,11 @@ func TestResumoParaAtendente(t *testing.T) {
 
 func TestExtracaoComTrecho(t *testing.T) {
 	var ex Extracao
-	raw := `{"pedidos":[{"caso":"reserva_area_comum","valores":{"area":"churrasqueira"},"trecho":"alugar a churrasqueira"},{"caso":"x","valores":{}}],"atendente":false}`
+	raw := `{"pedidos":[{"caso":"solicitacao_teste","valores":{"opcao":"azul"},"trecho":"solicitar a opção azul"},{"caso":"x","valores":{}}],"atendente":false}`
 	if err := json.Unmarshal([]byte(raw), &ex); err != nil {
 		t.Fatal(err)
 	}
-	if len(ex.Pedidos) != 2 || ex.Pedidos[0].Trecho != "alugar a churrasqueira" || ex.Pedidos[1].Trecho != "" {
+	if len(ex.Pedidos) != 2 || ex.Pedidos[0].Trecho != "solicitar a opção azul" || ex.Pedidos[1].Trecho != "" {
 		t.Fatalf("%+v", ex.Pedidos)
 	}
 }

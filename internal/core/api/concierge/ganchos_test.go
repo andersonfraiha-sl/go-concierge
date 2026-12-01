@@ -59,8 +59,8 @@ func novoAmbienteGanchos(t *testing.T, fixa, segredo string) ambienteGanchos {
 // regraJSON é uma regra válida de antes_da_ferramenta; extra entra no fim do objeto.
 func regraJSON(nome, adm, extra string) string {
 	return fmt.Sprintf(`{"nome":%q,"evento":"antes_da_ferramenta","alvo":{"administradora":%q},`+
-		`"condicoes":[{"tipo":"ferramenta","nomes":["areas.reservar"]}],`+
-		`"decisao":{"tipo":"bloquear","mensagem":"Reserva fechada agora."},"ativa":true%s}`, nome, adm, extra)
+		`"condicoes":[{"tipo":"ferramenta","nomes":["visitantes.liberar"]}],`+
+		`"decisao":{"tipo":"bloquear","mensagem":"Liberação fechada agora."},"ativa":true%s}`, nome, adm, extra)
 }
 
 func corpoDe[T any](t *testing.T, w *httptest.ResponseRecorder) T {
@@ -106,8 +106,8 @@ func (r respostaDeErro) temProblema(codigo string) bool {
 
 func TestGanchosRotasExigemPermissao(t *testing.T) {
 	amb := novoAmbienteGanchos(t, "", segredoGanchos)
-	regra := amb.criar(t, regraJSON("Reserva até 22h", "adm-a", ""))
-	alterar := regraJSON("Reserva até 22h", "adm-a", `,"versao":1`)
+	regra := amb.criar(t, regraJSON("Liberação até 22h", "adm-a", ""))
+	alterar := regraJSON("Liberação até 22h", "adm-a", `,"versao":1`)
 	versao := "/api/ganchos/regras/" + regra.ID + "/versoes/1"
 	tests := []struct {
 		usuario, metodo, url, corpo string
@@ -151,11 +151,11 @@ func TestGanchosFixosListaOsNomesPorEvento(t *testing.T) {
 
 func TestGanchosGravacaoRecusada(t *testing.T) {
 	amb := novoAmbienteGanchos(t, "", segredoGanchos)
-	existente := amb.criar(t, regraJSON("Reserva até 22h", "adm-a", ""))
-	if w := amb.alterar(t, existente.ID, regraJSON("Reserva até 23h", "adm-a", `,"versao":1`)); w.Code != http.StatusOK {
+	existente := amb.criar(t, regraJSON("Liberação até 22h", "adm-a", ""))
+	if w := amb.alterar(t, existente.ID, regraJSON("Liberação até 23h", "adm-a", `,"versao":1`)); w.Code != http.StatusOK {
 		t.Fatalf("primeira alteração = %d %s", w.Code, w.Body)
 	}
-	semCondicao := strings.Replace(regraJSON("Sem condição", "adm-a", ""), `{"tipo":"ferramenta","nomes":["areas.reservar"]}`, "", 1)
+	semCondicao := strings.Replace(regraJSON("Sem condição", "adm-a", ""), `{"tipo":"ferramenta","nomes":["visitantes.liberar"]}`, "", 1)
 	tests := []struct {
 		nome, metodo, url, corpo string
 		status                   int
@@ -163,11 +163,11 @@ func TestGanchosGravacaoRecusada(t *testing.T) {
 	}{
 		{"nome de fixo", "POST", "/api/ganchos/regras", regraJSON(fixos.EscopoDaConversa, "adm-a", ""), 422, "REGRA_INVALIDA", "NOME_DE_FIXO"},
 		{"regra inválida", "POST", "/api/ganchos/regras", semCondicao, 422, "REGRA_INVALIDA", "CONDICOES_QUANTIDADE"},
-		{"ferramenta fora do catálogo", "POST", "/api/ganchos/regras", strings.Replace(regraJSON("Outra", "adm-a", ""), "areas.reservar", "nao.existe", 1), 422, "REGRA_INVALIDA", "FERRAMENTA_DESCONHECIDA"},
+		{"ferramenta fora do catálogo", "POST", "/api/ganchos/regras", strings.Replace(regraJSON("Outra", "adm-a", ""), "visitantes.liberar", "nao.existe", 1), 422, "REGRA_INVALIDA", "FERRAMENTA_DESCONHECIDA"},
 		{"alterada_por no corpo", "POST", "/api/ganchos/regras", regraJSON("Outra", "adm-a", `,"alterada_por":"intruso"`), 422, "REGRA_INVALIDA", "JSON_INVALIDO"},
-		{"put sem versão", "PUT", "/api/ganchos/regras/" + existente.ID, regraJSON("Reserva", "adm-a", ""), 422, "VERSAO_OBRIGATORIA", ""},
-		{"put com versão velha", "PUT", "/api/ganchos/regras/" + existente.ID, regraJSON("Reserva", "adm-a", `,"versao":1`), 409, "VERSAO_VELHA", ""},
-		{"put de regra que não existe", "PUT", "/api/ganchos/regras/00000000-0000-0000-0000-000000000001", regraJSON("Reserva", "adm-a", `,"versao":1`), 404, "REGRA_DESCONHECIDA", ""},
+		{"put sem versão", "PUT", "/api/ganchos/regras/" + existente.ID, regraJSON("Liberação", "adm-a", ""), 422, "VERSAO_OBRIGATORIA", ""},
+		{"put com versão velha", "PUT", "/api/ganchos/regras/" + existente.ID, regraJSON("Liberação", "adm-a", `,"versao":1`), 409, "VERSAO_VELHA", ""},
+		{"put de regra que não existe", "PUT", "/api/ganchos/regras/00000000-0000-0000-0000-000000000001", regraJSON("Liberação", "adm-a", `,"versao":1`), 404, "REGRA_DESCONHECIDA", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.nome, func(t *testing.T) {
@@ -185,7 +185,7 @@ func TestGanchosGravacaoRecusada(t *testing.T) {
 
 func TestGanchosGravaComOUsuarioAutenticado(t *testing.T) {
 	amb := novoAmbienteGanchos(t, "", segredoGanchos)
-	criada := amb.criar(t, regraJSON("Reserva até 22h", "adm-a", ""))
+	criada := amb.criar(t, regraJSON("Liberação até 22h", "adm-a", ""))
 	if criada.AlteradaPor != "admin" || criada.Versao != 1 {
 		t.Fatalf("criada = %+v, quer versão 1 por admin", criada)
 	}
@@ -193,7 +193,7 @@ func TestGanchosGravaComOUsuarioAutenticado(t *testing.T) {
 	if err := json.Unmarshal(criada.Definicao, &definicao); err != nil {
 		t.Fatal(err)
 	}
-	if _, temID := definicao["id"]; temID || definicao["nome"] != "Reserva até 22h" {
+	if _, temID := definicao["id"]; temID || definicao["nome"] != "Liberação até 22h" {
 		t.Fatalf("definição = %v, quer a regra sem id", definicao)
 	}
 }
@@ -205,7 +205,7 @@ func TestGanchosListaPaginadaComDisparos(t *testing.T) {
 	}
 	todas := amb.gravadas(t)
 	disparo := auditoria.Linha{CriadoEm: time.Now(), Origem: ganchos.OrigemConcierge, Evento: "antes_da_ferramenta",
-		Gancho: "regra", RegraID: todas[0].ID, RegraVersao: 1, Decisao: "bloquear", Motivo: "Reserva fechada agora."}
+		Gancho: "regra", RegraID: todas[0].ID, RegraVersao: 1, Decisao: "bloquear", Motivo: "Liberação fechada agora."}
 	if err := auditoriapg.Gravar(t.Context(), amb.banco, []auditoria.Linha{disparo, disparo}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestGanchosVersaoUsaOAlvoDaDefinicaoGravada(t *testing.T) {
 	amb.s.acessos = acessosFake{atribuicoes: usuarios, mapeamento: amb.repo}
 	amb.handler = amb.s.rotear(nil)
 	definicao := func(condo, extra string) string {
-		return strings.Replace(regraJSON("Reserva até 22h", "adm-a", extra), `"administradora":"adm-a"`, `"administradora":"adm-a","condominios":["`+condo+`"]`, 1)
+		return strings.Replace(regraJSON("Liberação até 22h", "adm-a", extra), `"administradora":"adm-a"`, `"administradora":"adm-a","condominios":["`+condo+`"]`, 1)
 	}
 	regra := amb.criar(t, definicao("101", ""))
 	if w := amb.alterar(t, regra.ID, definicao("102", `,"versao":1`)); w.Code != http.StatusOK {
@@ -288,7 +288,7 @@ func (a ambienteGanchos) importar(t *testing.T, usuario string, arquivo any) *ht
 
 func TestGanchosExportarEImportarNumaImplantacaoDedicada(t *testing.T) {
 	origem := novoAmbienteGanchos(t, "", segredoGanchos)
-	origem.criar(t, regraJSON("Reserva até 22h", "adm-a", ""))
+	origem.criar(t, regraJSON("Liberação até 22h", "adm-a", ""))
 	origem.criar(t, regraJSON("Regra de todos", "", `,"fuso":"America/Manaus"`))
 	arquivo := origem.exportar(t, "")
 	destino := novoAmbienteGanchos(t, "adm-a", segredoGanchos)
@@ -330,7 +330,7 @@ func assinadoNoFormato(t *testing.T, segredo, formato string, itens ...string) a
 }
 
 func TestGanchosImportarRecusaSemGravarNada(t *testing.T) {
-	valida := regraJSON("Reserva até 22h", "adm-a", "")
+	valida := regraJSON("Liberação até 22h", "adm-a", "")
 	invalida := regraJSON(fixos.EscopoDaConversa, "adm-a", "")
 	alterada := assinado(t, segredoGanchos, valida)
 	alterada.Regras[0] = json.RawMessage(strings.Replace(valida, "fechada", "aberta", 1))
@@ -402,7 +402,7 @@ func jsonIgual(t *testing.T, a, b json.RawMessage) bool {
 // de A leva as de A e as globais, e a implantação de A importa sem trazer nada de B.
 func TestGanchosExportarPorAdministradoraParaAImplantacaoDedicada(t *testing.T) {
 	origem := novoAmbienteGanchos(t, "", segredoGanchos)
-	daA := origem.criar(t, regraJSON("Reserva até 22h", "adm-a", ""))
+	daA := origem.criar(t, regraJSON("Liberação até 22h", "adm-a", ""))
 	origem.criar(t, regraJSON("Regra da B", "adm-b", ""))
 	global := origem.criar(t, regraJSON("Regra de todos", "", ""))
 	if n := len(origem.exportar(t, "").Regras); n != 3 {
@@ -437,7 +437,7 @@ func TestGanchosExportacaoNaImplantacaoDedicadaUsaAFixa(t *testing.T) {
 // arquivo assinado.
 func TestGanchosImportarNaImplantacaoDedicadaExigeStudioAvancadoNaFixa(t *testing.T) {
 	destino := novoAmbienteGanchos(t, "adm-a", segredoGanchos)
-	arquivo := assinado(t, segredoGanchos, regraJSON("Reserva até 22h", "adm-a", ""))
+	arquivo := assinado(t, segredoGanchos, regraJSON("Liberação até 22h", "adm-a", ""))
 	tests := []struct {
 		usuario string
 		quer    int

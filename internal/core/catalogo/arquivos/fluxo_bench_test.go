@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// yamlFluxoRealista é o steps: do caso.yaml de agendar-mudanca (okf/agentes/concierge/
-// agentes/agendar-mudanca/caso.yaml): resource + choose + collect + confirm + resource,
-// o tamanho e a mistura de blocos de um caso real.
 const yamlFluxoRealista = `
 steps:
   - resource: unidades.listar
@@ -19,24 +16,24 @@ steps:
       from: unidades
       label: label
       value: id
-      ask: Para qual unidade é a mudança?
+      ask: Para qual unidade é a visita?
       empty: Não encontrei unidades vinculadas ao seu cadastro.
-  - collect: [data_mudanca, periodo_mudanca]
-  - confirm: "Confirma o agendamento da mudança para a unidade {{.unidade_label}}?"
-  - resource: mudancas.agendar
+  - collect: [nome_visitante, data_visita]
+  - confirm: "Confirma a liberação da visita para a unidade {{.unidade_label}}?"
+  - resource: visitantes.liberar
     with:
       unidade_id: "{{.unidade}}"
-      data: "{{.data_mudanca}}"
-      periodo: "{{.periodo_mudanca}}"
-    save_as: agendamento
-output: "Sua mudança foi agendada. Protocolo: {{.agendamento.protocolo}}."
+      nome: "{{.nome_visitante}}"
+      data: "{{.data_visita}}"
+    save_as: liberacao
+output: "Sua visita foi liberada. Protocolo: {{.liberacao.protocolo}}."
 `
 
 // BenchmarkFluxoDeYAML mede o parse do fluxo (função quente: roda a cada leitura/validação
 // de caso.yaml no Studio e no boot do turno).
 func BenchmarkFluxoDeYAML(b *testing.B) {
 	raw := []byte(yamlFluxoRealista)
-	escrita := func(recurso string) bool { return recurso == "mudancas.agendar" }
+	escrita := func(recurso string) bool { return recurso == "visitantes.liberar" }
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -51,7 +48,7 @@ func BenchmarkFluxoDeYAML(b *testing.B) {
 // folgado. ponytail: limite ~40x o ~120µs/op medido em dev, para não quebrar por ruído.
 func TestFluxoDeYAMLNaoRegride(t *testing.T) {
 	raw := []byte(yamlFluxoRealista)
-	escrita := func(recurso string) bool { return recurso == "mudancas.agendar" }
+	escrita := func(recurso string) bool { return recurso == "visitantes.liberar" }
 
 	const n = 1_000
 	const limite = 5 * time.Second

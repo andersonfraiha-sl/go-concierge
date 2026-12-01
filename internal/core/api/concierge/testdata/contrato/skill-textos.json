@@ -1,25 +1,31 @@
 {
-  "caminho": "agentes/concierge/agentes/agendar-mudanca",
+  "caminho": "agentes/concierge/agentes/encomendas",
   "textos": {
-    "titulo": "Agendamento de Mudança",
-    "quandoUsar": "Usado para o morador agendar uma data e período para sua mudança,\ngarantindo a reserva do elevador de serviço.\n",
+    "titulo": "Minhas Encomendas",
+    "quandoUsar": "Mostra as encomendas da unidade. Por padrão consulta as que aguardam retirada; também pode consultar entregues ou canceladas quando o morador pedir esse status.\n",
     "frasesDeExemplo": [
-      "quero agendar minha mudança",
-      "preciso marcar a data da minha mudança",
-      "agendar mudança para o dia 15",
-      "vou me mudar sábado de manhã"
+      "tenho alguma encomenda?",
+      "chegou algum pacote pra mim?",
+      "tem entrega na portaria?",
+      "minhas encomendas já foram entregues?",
+      "tem algum pacote cancelado?"
     ],
     "palavrasChave": [
-      "mudança",
-      "agendar",
-      "agendamento",
-      "elevador",
-      "serviço",
-      "mudança de apartamento"
+      "encomenda",
+      "encomendas",
+      "pacote",
+      "pacotes",
+      "entrega",
+      "entregues",
+      "cancelada",
+      "canceladas",
+      "correio",
+      "correspondência",
+      "chegou"
     ],
-    "resumo": "Agenda o dia e o período da mudança, com o elevador de serviço.",
+    "resumo": "Mostra as encomendas da unidade.",
     "visibilidade": "private",
     "temFluxo": true
   },
-  "versao": "cbcd7a4a5283d89e"
+  "versao": "a7062a0aa1fec11e"
 }

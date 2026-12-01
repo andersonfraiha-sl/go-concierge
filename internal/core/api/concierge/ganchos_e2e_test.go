@@ -14,31 +14,38 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	atendeapi "go-concierge/internal/core/api/atende"
 	okf "go-concierge/internal/core/catalogo/arquivos"
-	"go-concierge/internal/core/clientes/mcp"
 	pedidospg "go-concierge/internal/core/dados/postgres/pedidos"
 	sessoespg "go-concierge/internal/core/dados/postgres/sessoes"
 	"go-concierge/internal/entrada"
+	"go-concierge/internal/escopo"
 	harness "go-concierge/internal/harness/agentes"
 	atende "go-concierge/internal/harness/atendimento"
+	"go-concierge/internal/harness/canais"
 	admin "go-concierge/internal/harness/configuracao"
 	"go-concierge/internal/harness/pedidos"
+	"go-concierge/internal/harness/provedores/mcp"
 	"go-concierge/internal/recurso"
 )
 
-// Regras de exemplo ponta a ponta: as quatro de internal/ganchos/testdata/regras/validas
+// Regras de exemplo ponta a ponta: as regras de internal/ganchos/testdata/regras/validas
 // entram pela API, no servidor inteiro (mux, montarGanchos, Postgres), e o turno do
 // concierge as obedece sem reiniciar. Só o LLM, o MCP do Gruvi e o Sender são falsos.
 
 const (
 	telefoneCadastrado   = "5519981621916"
+	telefoneConfirmar    = "5511999999999"
 	telefoneDesconhecido = "5511900000000"
 	ferramentaCodigo     = "gruvi.bff.building-operation.get-package-delivery-code-controller-handle"
 	ferramentaEmpresa    = "gruvi.bff.building-operation.get-company-by-document-controller-handle"
+	ferramentaMotivos    = "gruvi.bff.building-operation.fetch-visit-reasons-controller-handle"
+	ferramentaVisita     = "gruvi.bff.building-operation.create-visit-controller-handle"
 	ferramentaPacotes    = "gruvi.bff.building-operation.fetch-unit-packages-controller-handle"
 	administradoraE2E    = "adm-aurora"
-	condominioE2E        = "cond-flores"
+	condominioE2E        = "303"
 )
 
 // relogioE2E é o relógio injetado no Servico e no harness; lido por goroutines do turno.
@@ -82,9 +89,12 @@ func (g *gruviFalso) chamou(nome string) bool {
 }
 
 var respostasDoGruvi = map[string]string{
-	ferramentaEmpresa: `{"data":{"units":[{"id":"unit-109","id_fastpass":"109","label":"A - 101","unit":"A - 101",` +
-		`"resident":{"name":"Vanderlei Martins","mobile_number":"` + telefoneCadastrado + `"}}]}}`,
+	ferramentaEmpresa: `{"data":{"condominium":{"id":"gruvi-303"},"units":[{"id":"unit-109","id_fastpass":"109","label":"A - 101","unit":"A - 101",` +
+		`"resident":{"name":"Vanderlei Martins","mobile_number":"` + telefoneCadastrado + `"}},{"id":"unit-110","id_fastpass":"110","label":"B - 202","unit":"B - 202",` +
+		`"resident":{"name":"Ana Martins","mobile_number":"` + telefoneConfirmar + `"}}]}}`,
 	ferramentaPacotes: `{"data":[{"id":42,"description":"Encomenda teste"}]}`,
+	ferramentaMotivos: `{"data":[{"id":5,"reason":"Visita familiar","type_provider":"GUEST"}]}`,
+	ferramentaVisita:  `{"data":{"visit":{"clearance_status":"AUTHORIZED"}}}`,
 	ferramentaCodigo:  `{"data":{"delivery_code":"4831"}}`,
 }
 
@@ -100,10 +110,10 @@ func comToolsDoGruvi(cat *okf.Catalogo) {
 	original := cat.Recursos
 	cat.Recursos = func() []okf.Recurso {
 		out := original()
-		for _, nome := range []string{ferramentaEmpresa, ferramentaPacotes, ferramentaCodigo} {
-			out = append(out, okf.Recurso{Name: nome, Kind: okf.KindAPI, Visibility: "public", Origem: okf.OrigemMCP, Params: []okf.ParamMeta{
+		for _, nome := range []string{ferramentaEmpresa, ferramentaPacotes, ferramentaCodigo, ferramentaMotivos, ferramentaVisita} {
+			out = append(out, okf.Recurso{Name: nome, Kind: okf.KindAPI, Visibility: "public", Write: nome == ferramentaVisita, Origem: okf.OrigemMCP, Params: []okf.ParamMeta{
 				{Name: "companyId", Type: "string", Required: true},
-				{Name: "filter_mobile_number", Type: "string", Required: true},
+				{Name: "filter_mobile_number", Type: "string", Required: nome == ferramentaEmpresa},
 			}})
 		}
 		return out
@@ -117,7 +127,26 @@ type ambienteE2E struct {
 	svcSemVinculo *atende.Servico
 	gruvi         *gruviFalso
 	relogio       *relogioE2E
+	canal         uuid.UUID
 	regras        map[string]regraVisao // pelo nome do arquivo
+}
+
+type canaisE2E struct{ canal canais.Canal }
+
+func (c canaisE2E) PorID(_ context.Context, empresa string, id uuid.UUID) (canais.Canal, error) {
+	if empresa != c.canal.CompanyID || id != c.canal.ID {
+		return canais.Canal{}, canais.ErrDesconhecido
+	}
+	return c.canal, nil
+}
+
+func (c canaisE2E) Casos(context.Context, canais.Canal) ([]canais.Caso, error) {
+	return []canais.Caso{
+		{ID: "liberacao_visitante", Habilitado: true, Padrao: true},
+		{ID: "codigo_retirada", Habilitado: true, Padrao: true},
+		{ID: "encomendas", Habilitado: true, Padrao: true},
+		{ID: "listar_unidade", Habilitado: true, Padrao: true},
+	}, nil
 }
 
 // novoAmbienteE2E sobe o servidor inteiro com o Postgres de verdade e o turno do concierge
@@ -126,21 +155,38 @@ func novoAmbienteE2E(t *testing.T) *ambienteE2E {
 	t.Helper()
 	amb := novoAmbienteGanchos(t, "", segredoGanchos)
 	semearAdministradoraE2E(t, amb.repo)
+	if _, err := abrirCatalogo(amb.s.cat.Root, amb.banco); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"liberacao_visitante", "codigo_retirada", "encomendas", "listar_unidade"} {
+		if _, err := amb.banco.Pool.Exec(t.Context(), `INSERT INTO company_use_cases(id,company_id,use_case_id,enabled,default_available,updated_at) VALUES($1,$2,$3,true,true,now())`, uuid.New(), administradoraE2E, id); err != nil {
+			t.Fatal(err)
+		}
+	}
 	conjunto, auditor, err := montarGanchosParaTeste(t, amb.s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	relogio, gruviMCP := &relogioE2E{}, &gruviFalso{}
+	canalID := uuid.New()
+	if _, err := amb.banco.Pool.Exec(t.Context(), `INSERT INTO channels(id,company_id,channel_type,provider,endpoint_identifier,feature_mode,enabled,root_agent,updated_at) VALUES($1,$2,'WEB','test',$3,'INHERIT',true,'agentes/concierge',now())`, canalID, administradoraE2E, canalID.String()); err != nil {
+		t.Fatal(err)
+	}
+	canal := canais.Canal{ID: canalID, CompanyID: administradoraE2E, Agente: "agentes/concierge", Habilitado: true, Modo: "INHERIT"}
+	canal.Integracoes.GruviCompanyID = "123"
+	canal.Integracoes.GruviCondominiumID = "gruvi-303"
+	canal.Integracoes.NexusAccountID = "cond-001"
 	cat := amb.s.cat
 	comToolsDoGruvi(cat)
 	servico := func(telefoneB2C string) *atende.Servico {
 		return &atende.Servico{
-			Cat: cat, Agente: "agentes/concierge", Mapeamento: amb.repo, Sender: &atende.Outbox{},
+			Cat: cat, Agente: "agentes/concierge", Mapeamento: mapeamentoParaPedido{amb.repo}, Canais: canaisE2E{canal}, Sender: &atende.Outbox{},
 			Sessoes:     atende.NewSessoes(sessoespg.NovoSessaoPostgres(amb.banco)),
 			Pedidos:     pedidospg.NovoPostgres(amb.banco),
 			TelefoneB2C: telefoneB2C,
 			Config:      harness.Config{Mock: true, Env: func(string) string { return "" }, MCP: gruviMCP, Ganchos: conjunto, Agora: relogio.Agora},
 			Ganchos:     conjunto, Auditoria: auditor, Agora: relogio.Agora,
+			ExtratorPedidos: extratorVisitanteE2E{},
 		}
 	}
 	// o token B2C só atende o telefone dele: o contato sem vínculo entra pelo serviço sem token
@@ -149,7 +195,7 @@ func novoAmbienteE2E(t *testing.T) *ambienteE2E {
 	usuarios["gestor-aurora"] = naAdministradora("gestor_administradora", administradoraE2E)
 	amb.s.acessos = acessosFake{atribuicoes: usuarios, mapeamento: amb.repo}
 	amb.handler = amb.s.rotear(nil)
-	return &ambienteE2E{ambienteGanchos: amb, svc: amb.s.atende, svcSemVinculo: servico(""), gruvi: gruviMCP, relogio: relogio, regras: map[string]regraVisao{}}
+	return &ambienteE2E{ambienteGanchos: amb, svc: amb.s.atende, svcSemVinculo: servico(""), gruvi: gruviMCP, relogio: relogio, canal: canalID, regras: map[string]regraVisao{}}
 }
 
 func semearAdministradoraE2E(t *testing.T, repo *admin.EmMemoria) {
@@ -163,9 +209,20 @@ func semearAdministradoraE2E(t *testing.T, repo *admin.EmMemoria) {
 	}
 }
 
+type extratorVisitanteE2E struct{}
+
+func (extratorVisitanteE2E) Extrair(ctx context.Context, entrada pedidos.Entrada) (pedidos.Extracao, error) {
+	if strings.Contains(entrada.Mensagem, "liberar Ana Souza") {
+		return pedidos.Extracao{Pedidos: []pedidos.PedidoExtraido{{Caso: "liberacao_visitante", Valores: map[string]any{
+			"visitante_nome": "Ana Souza", "visitante_telefone": "5511999999999", "data_visita": "2026-11-03", "categoria_motivo": "GUEST",
+		}}}}, nil
+	}
+	return (pedidos.Regras{}).Extrair(ctx, entrada)
+}
+
 func arquivoDeRegra(t *testing.T, nome string) string {
 	t.Helper()
-	corpo, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "internal", "harness", "ganchos", "testdata", "regras", "validas", nome))
+	corpo, err := os.ReadFile(filepath.Join("testdata", "ganchos", nome))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +241,7 @@ func (a *ambienteE2E) gravar(t *testing.T, arquivo string) regraVisao {
 func (a *ambienteE2E) falar(t *testing.T, protocolo, telefone, texto string) string {
 	t.Helper()
 	msg := mensagemDoMoradorE2E(t, protocolo, telefone, texto, fmt.Sprintf("evt-%s-%d", protocolo, time.Now().UnixNano()))
+	msg.CompanyID, msg.ChannelID = administradoraE2E, a.canal
 	svc := a.svc
 	if telefone == telefoneDesconhecido {
 		svc = a.svcSemVinculo
@@ -257,32 +315,25 @@ func fixarDatasDosPedidos(t *testing.T) {
 func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 	fixarDatasDosPedidos(t)
 	amb := novoAmbienteE2E(t)
-	reserva := amb.gravar(t, "reserva-so-ate-22h.json")
-	obra := amb.gravar(t, "obra-so-comeca-em-dia-util.json")
+	bloqueio := amb.gravar(t, "visitante-so-ate-22h.json")
 	codigo := amb.gravar(t, "codigo-de-retirada-so-cadastrado.json")
-	confirmar := amb.gravar(t, "confirmar-escrita-fora-do-horario.json")
+	confirmar := amb.gravar(t, "confirmar-visitante-fora-do-horario.json")
 
-	t.Run("reserva às 22h30 é bloqueada antes da primeira pergunta", func(t *testing.T) {
-		amb.relogio.Marcar(t, "2026-11-04T01:30:00Z") // 22h30 em São Paulo
-		texto := amb.falar(t, "prot-reserva", telefoneCadastrado, "quero reservar uma área comum")
-		quer(t, "reserva 22h30", texto, "Reservas por aqui só das 6h às 22h")
-		if strings.Contains(texto, "Qual área") {
-			t.Fatalf("a pergunta da área não devia sair: %q", texto)
+	t.Run("visita às 22h30 é bloqueada antes da escrita", func(t *testing.T) {
+		amb.relogio.Marcar(t, "2026-11-04T01:30:00Z")
+		quer(t, "confirmação da visita", amb.falar(t, "prot-visita-bloqueada", telefoneCadastrado, "quero liberar Ana Souza hoje"), "Confirma a liberação")
+		texto := amb.falar(t, "prot-visita-bloqueada", telefoneCadastrado, "sim")
+		quer(t, "visita 22h30", texto, "Liberações por aqui só das 6h às 22h")
+		if amb.gruvi.chamou(ferramentaVisita) {
+			t.Fatal("a ferramenta de escrita não devia ser chamada")
 		}
-	})
-
-	t.Run("obra com início num sábado é bloqueada logo depois da data", func(t *testing.T) {
-		amb.relogio.Marcar(t, "2026-11-03T15:00:00Z") // terça, 12h em São Paulo
-		fala := func(texto string) string { return amb.falar(t, "prot-obra", telefoneCadastrado, texto) }
-		quer(t, "obra: abertura", fala("vou fazer uma reforma no apartamento"), "tipo de obra")
-		quer(t, "obra: tipo", fala("pintura"), "Descreva")
-		quer(t, "obra: descrição", fala("pintura da sala"), "obra começa")
-		texto := fala("07/11") // sábado
-		quer(t, "obra: sábado", texto, "Obra só pode começar em dia útil")
 	})
 
 	t.Run("código de retirada para contato não cadastrado é bloqueado sem chamar o MCP", func(t *testing.T) {
 		texto := amb.falar(t, "prot-codigo", telefoneDesconhecido, "qual o código de retirada da minha encomenda?")
+		if strings.Contains(texto, "De qual unidade?") {
+			texto = amb.falar(t, "prot-codigo", telefoneDesconhecido, "1")
+		}
 		quer(t, "código de retirada", texto, "Só passo o código de retirada para telefone cadastrado")
 		if amb.gruvi.chamou(ferramentaCodigo) {
 			t.Fatal("o MCP do Gruvi foi chamado para o código de retirada")
@@ -296,29 +347,39 @@ func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 		}
 	})
 
-	t.Run("desativar a reserva libera o turno seguinte e a regra de confirmar pergunta", func(t *testing.T) {
-		desativar(t, amb, reserva)
+	t.Run("desativar o bloqueio permite confirmação da regra", func(t *testing.T) {
+		desativar(t, amb, bloqueio)
 		amb.relogio.Marcar(t, "2026-11-04T01:30:00Z")
-		fala := func(texto string) string { return amb.falar(t, "prot-confirmar", telefoneCadastrado, texto) }
-		quer(t, "reserva liberada", fala("quero reservar uma área comum"), "Qual área")
-		quer(t, "área", fala("salão"), "Para qual data?")
-		quer(t, "data", fala("15/11"), "Confirma a reserva")
+		amb.svc.TelefoneB2C = telefoneConfirmar
+		fala := func(texto string) string { return amb.falar(t, "prot-confirmar", telefoneConfirmar, texto) }
+		quer(t, "visita liberada", fala("quero liberar Ana Souza hoje"), "Confirma a liberação")
+		contato, err := escopo.NovoContato(administradoraE2E, nil, telefoneConfirmar)
+		if err != nil {
+			t.Fatal(err)
+		}
+		carteira, err := amb.svc.Pedidos.Ler(t.Context(), contato)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(carteira.Pedidos) != 1 || carteira.Pedidos[0].Confirmacao == nil || carteira.Pedidos[0].Confirmacao.Entregue == nil || !*carteira.Pedidos[0].Confirmacao.Entregue {
+			t.Fatal("a confirmação enviada não foi marcada como entregue no pedido persistido")
+		}
 		pergunta := fala("sim")
-		quer(t, "pergunta da regra", pergunta, "Já é tarde, quer mesmo reservar assim?")
-		if strings.Contains(pergunta, "Não consegui concluir") {
-			t.Fatalf("a pergunta da regra não pode virar falha: %q", pergunta)
+		quer(t, "pergunta da regra", pergunta, "Já é tarde, quer mesmo liberar a visita?")
+		if amb.gruvi.chamou(ferramentaVisita) {
+			t.Fatal("a escrita não pode ocorrer antes da confirmação da regra")
 		}
 	})
 
 	t.Run("responder sim à pergunta da regra deixa a escrita passar", func(t *testing.T) {
-		texto := amb.falar(t, "prot-confirmar", telefoneCadastrado, "sim")
-		quer(t, "sim", texto, "Reserva confirmada")
-		if strings.Contains(texto, "Não consegui concluir") {
-			t.Fatalf("o sim não pode virar falha: %q", texto)
+		texto := amb.falar(t, "prot-confirmar", telefoneConfirmar, "sim")
+		quer(t, "sim", texto, "Prontinho")
+		if !amb.gruvi.chamou(ferramentaVisita) {
+			t.Fatal("a ferramenta de escrita deveria ter sido chamada")
 		}
 	})
 
-	t.Run("histórico traz a regra, a versão, o condomínio e a hora de cada decisão", func(t *testing.T) {
+	t.Run("histórico traz a regra, a versão, a administradora e a hora de cada decisão", func(t *testing.T) {
 		linhas := amb.linhasDoHistorico(t, "gestor-aurora")
 		for nome, regra := range map[string]regraVisao{"código": codigo, "confirmar": confirmar} {
 			achadas := linhasDaRegra(linhas, regra)
@@ -326,22 +387,22 @@ func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 				t.Fatalf("%s: sem linha no histórico: %+v", nome, linhas)
 			}
 			l := achadas[0]
-			if l.RegraVersao != regra.Versao || l.CondominioID != condominioE2E || l.CriadoEm.IsZero() {
-				t.Errorf("%s: linha %+v, quer versão %d e condomínio %s", nome, l, regra.Versao, condominioE2E)
+			if l.RegraVersao != regra.Versao || l.AdministradoraID != administradoraE2E || l.CondominioID != "" || l.CriadoEm.IsZero() {
+				t.Errorf("%s: linha %+v, quer versão %d e administradora %s", nome, l, regra.Versao, administradoraE2E)
 			}
 		}
 	})
 
 	t.Run("histórico traz uma linha por prévia que cancelou o pedido", func(t *testing.T) {
 		linhas := amb.linhasDoHistorico(t, "gestor-aurora")
-		for nome, regra := range map[string]regraVisao{"reserva": reserva, "obra": obra} {
+		for nome, regra := range map[string]regraVisao{"visitante": bloqueio} {
 			achadas := linhasDaRegra(linhas, regra)
 			if len(achadas) != 1 {
 				t.Fatalf("%s: %d linhas, quer 1 (só a prévia que cancelou): %+v", nome, len(achadas), achadas)
 			}
 			l := achadas[0]
-			if l.Decisao != "bloquear" || l.RegraVersao != regra.Versao || l.CondominioID != condominioE2E || l.CriadoEm.IsZero() {
-				t.Errorf("%s: linha %+v, quer bloquear na versão %d e condomínio %s", nome, l, regra.Versao, condominioE2E)
+			if l.Decisao != "bloquear" || l.RegraVersao != regra.Versao || l.AdministradoraID != administradoraE2E || l.CondominioID != "" || l.CriadoEm.IsZero() {
+				t.Errorf("%s: linha %+v, quer bloquear na versão %d e administradora %s", nome, l, regra.Versao, administradoraE2E)
 			}
 		}
 		if n := len(linhasDaRegra(linhas, confirmar)); n != 1 {
@@ -356,10 +417,10 @@ func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 	})
 
 	t.Run("gestor da administradora recebe 403 nas rotas de edição", func(t *testing.T) {
-		alterar := arquivoDeRegra(t, "reserva-so-ate-22h.json")
+		alterar := arquivoDeRegra(t, "visitante-so-ate-22h.json")
 		for _, rota := range []struct{ metodo, url string }{
 			{http.MethodPost, "/api/ganchos/regras"},
-			{http.MethodPut, "/api/ganchos/regras/" + reserva.ID},
+			{http.MethodPut, "/api/ganchos/regras/" + bloqueio.ID},
 		} {
 			if w := amb.pedir(t, "gestor-aurora", rota.metodo, rota.url, alterar); w.Code != http.StatusForbidden {
 				t.Errorf("%s %s = %d, quer 403", rota.metodo, rota.url, w.Code)

@@ -3,12 +3,12 @@
   "propostas": [
     {
       "id": "0",
-      "resumo": "Mudar os textos de Agendamento de Mudança",
+      "resumo": "Mudar os textos de Minhas Encomendas",
       "operacao": {
         "tipo": "preencher_textos",
-        "skill": "agendar-mudanca",
+        "skill": "encomendas",
         "textos": {
-          "titulo": "Agendar mudança"
+          "titulo": "Consultar encomendas"
         }
       }
     }

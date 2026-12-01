@@ -191,7 +191,7 @@ func casosDoCatalogo(t *testing.T) map[string][]byte {
 func casosCrusDoCatalogo(t *testing.T) map[string][]byte {
 	t.Helper()
 	casos := map[string][]byte{}
-	err := filepath.WalkDir(filepath.Join("..", "..", "..", "..", "okf", "agentes"), func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(filepath.Join("..", "..", "..", "..", "seeds", "catalogo", "agentes"), func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || d.Name() != "caso.yaml" {
 			return err
 		}
@@ -202,8 +202,8 @@ func casosCrusDoCatalogo(t *testing.T) map[string][]byte {
 	if err != nil {
 		t.Fatalf("percorrer catálogo: %v", err)
 	}
-	if len(casos) < 8 {
-		t.Fatalf("catálogo com %d casos, quer ao menos 8", len(casos))
+	if len(casos) != 4 {
+		t.Fatalf("catálogo com %d casos, quer 4", len(casos))
 	}
 	return casos
 }
@@ -312,9 +312,12 @@ func TestAplicarFluxoIdempotente(t *testing.T) {
 }
 
 func TestAplicarFluxoPreservaChavesForaDoFluxo(t *testing.T) {
-	raw := casosDoCatalogo(t)[filepath.Join("..", "..", "..", "..", "okf", "agentes", "concierge", "agentes", "agendar-mudanca", "caso.yaml")]
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "seeds", "catalogo", "agentes", "concierge", "agentes", "liberacao-visitante", "caso.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if raw == nil {
-		t.Fatal("agendar-mudanca/caso.yaml não encontrado")
+		t.Fatal("liberacao-visitante/caso.yaml não encontrado")
 	}
 	f, err := FluxoDeYAML(raw, escritaNunca)
 	if err != nil {
@@ -341,7 +344,8 @@ func TestAplicarFluxoPreservaChavesForaDoFluxo(t *testing.T) {
 			t.Errorf("%s mudou: %v -> %v", chave, antes[chave], depois[chave])
 		}
 	}
-	if !strings.HasPrefix(string(saida), "# Trazido do sl-concierge") {
+	comentario, _, _ := strings.Cut(string(raw), "\n")
+	if !strings.HasPrefix(comentario, "#") || !strings.HasPrefix(string(saida), comentario+"\n") {
 		t.Errorf("comentário do topo perdido:\n%.80s", saida)
 	}
 	if !strings.Contains(string(saida), "Texto novo?") {

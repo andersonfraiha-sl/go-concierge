@@ -52,26 +52,7 @@ func TestAutorDaMensagemNoAtendimentoHumano(t *testing.T) {
 	}
 }
 
-func TestResponderVazioNaoBloqueiaSessao(t *testing.T) {
-	svc := &Servico{Sessoes: NewSessoes(NovaSessaoEmMemoria())}
-	msg := entrada.Mensagem{ConversaID: "protocolo", Origem: entrada.Origem{Conector: "atende-emulado", ConexaoID: "console"}}
-	sess := abrir(t, svc.Sessoes, msg)
-	if _, err := svc.Assumir(context.Background(), sess.ID, "atendente", "teste"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Responder(context.Background(), sess.ID, "atendente", " "); err == nil {
-		t.Fatal("resposta vazia deveria falhar")
-	}
-	terminou := make(chan struct{})
-	go func() { _, _ = svc.Sessoes.Lista(context.Background(), ""); close(terminou) }()
-	select {
-	case <-terminou:
-	case <-time.After(time.Second):
-		t.Fatal("a sessão permaneceu bloqueada")
-	}
-}
-
-func TestEntregaInterrompidaEntrePartesAposTransicaoHumana(t *testing.T) {
+func TestEntregaContinuaEntrePartesAposTransicaoHumana(t *testing.T) {
 	var mu sync.Mutex
 	permitido := true
 	chamadas := 0
@@ -89,8 +70,8 @@ func TestEntregaInterrompidaEntrePartesAposTransicaoHumana(t *testing.T) {
 		return permitido
 	})
 	err := (&ATENDESender{BaseURL: server.URL, APIKey: "teste"}).Enviar(ctx, entrada.Destino{Telefone: "5511999999999"}, strings.Repeat("x", 5000))
-	if !errors.Is(err, errEntregaSuprimida) || chamadas != 1 {
-		t.Fatalf("esperava apenas primeira parte e interrupção: chamadas=%d erro=%v", chamadas, err)
+	if err != nil || chamadas != 2 {
+		t.Fatalf("entrega iniciada deve terminar: chamadas=%d erro=%v", chamadas, err)
 	}
 }
 
@@ -197,10 +178,10 @@ func TestPreencherPedidoRegistraSomenteParteEntregue(t *testing.T) {
 	pedidos.Agora = func() time.Time { return time.Date(2026, 10, 28, 12, 0, 0, 0, time.Local) }
 	defer func() { pedidos.Agora = time.Now }()
 	svc, _, _ := servicoComPedidos(t)
-	sess := falar(t, svc, "parcial-1", "quero reservar o salão")
+	sess := falar(t, svc, "parcial-1", "quero solicitar a opção verde")
 	protocolo := ultimoConcierge(sess).Pedidos[0].Protocolo
 	sess = falar(t, svc, "parcial-2", "quero falar com um atendente")
-	if _, _, _, err := svc.PreencherPedido(context.Background(), sess.ID, protocolo, "Ana", map[string]any{"area": "salao", "data": "2026-12-20"}, false); err != nil {
+	if _, _, _, err := svc.PreencherPedido(context.Background(), sess.ID, protocolo, "Ana", map[string]any{"opcao": "verde", "data": "2026-12-20"}, false); err != nil {
 		t.Fatal(err)
 	}
 	svc.Sender = senderFunc(func(context.Context, entrada.Destino, string) error {

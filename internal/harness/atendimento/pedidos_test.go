@@ -11,11 +11,12 @@ import (
 	"go-concierge/internal/entrada"
 	harness "go-concierge/internal/harness/agentes"
 	"go-concierge/internal/harness/pedidos"
+	harnesstest "go-concierge/internal/harness/testutil"
 )
 
 func servicoComPedidos(t *testing.T) (*Servico, *Outbox, *pedidos.Fake) {
 	t.Helper()
-	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "okf"))
+	cat, err := okf.NewCatalogo(harnesstest.Catalogo(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,18 +59,18 @@ func ultimoConcierge(sess *Sessao) Turno {
 }
 
 // Pedido do início ao fim pelo registro: detectado por palavra-chave, unidade sozinha,
-// área perguntada com opções, data validada, confirmação, escrita com o sim, protocolo
+// opção perguntada, data validada, confirmação, escrita com o sim, protocolo
 // no resultado; o estado vem dos parâmetros e fica gravado por telefone.
-func TestPedidoDeReservaPeloRegistro(t *testing.T) {
+func TestPedidoSinteticoPeloRegistro(t *testing.T) {
 	pedidos.Agora = func() time.Time { return time.Date(2026, 10, 28, 12, 0, 0, 0, time.Local) }
 	defer func() { pedidos.Agora = time.Now }()
 	svc, out, st := servicoComPedidos(t)
 	ctx := context.Background()
 
-	sess := falar(t, svc, "e1", "quero reservar uma área comum")
+	sess := falar(t, svc, "e1", "quero solicitar uma opção")
 	r := ultimoConcierge(sess)
-	if !strings.Contains(r.Texto, "Qual área você quer reservar?") || !strings.Contains(r.Texto, "1) Churrasqueira") {
-		t.Fatalf("devia perguntar a área com opções: %q", r.Texto)
+	if !strings.Contains(r.Texto, "Qual opção você quer solicitar?") || !strings.Contains(r.Texto, "1) Opção azul") {
+		t.Fatalf("devia perguntar a opção com opções: %q", r.Texto)
 	}
 	if len(r.Pedidos) == 0 || r.Pedidos[0].Evento != "aberto" || !strings.HasPrefix(r.Pedidos[0].Protocolo, "P-") {
 		t.Fatalf("turno devia registrar o pedido aberto: %+v", r.Pedidos)
@@ -77,20 +78,20 @@ func TestPedidoDeReservaPeloRegistro(t *testing.T) {
 	prot := r.Pedidos[0].Protocolo
 	cart, _ := st.Ler(ctx, contatoDeTeste(t, "adm-a"))
 	p := cart.Por(prot)
-	if p == nil || p.Estado != pedidos.Coletando || p.Valores["unidade"] != "109" || p.Pendencia == nil || p.Pendencia.Slot != "area" {
-		t.Fatalf("pedido gravado com a unidade da identidade e a área pendente: %+v", p)
+	if p == nil || p.Estado != pedidos.Coletando || p.Valores["unidade"] != "109" || p.Pendencia == nil || p.Pendencia.Slot != "opcao" {
+		t.Fatalf("pedido gravado com a unidade da identidade e a opção pendente: %+v", p)
 	}
 
-	sess = falar(t, svc, "e2", "salão")
+	sess = falar(t, svc, "e2", "verde")
 	if r = ultimoConcierge(sess); !strings.Contains(r.Texto, "Para qual data?") {
-		t.Fatalf("depois da área, a data: %q", r.Texto)
+		t.Fatalf("depois da opção, a data: %q", r.Texto)
 	}
 	sess = falar(t, svc, "e3", "30/02")
 	if r = ultimoConcierge(sess); !strings.Contains(r.Texto, "Não consegui usar a resposta") || !strings.Contains(r.Texto, "Para qual data?") {
 		t.Fatalf("data inválida pede de novo com a correção: %q", r.Texto)
 	}
 	sess = falar(t, svc, "e4", "15/11")
-	if r = ultimoConcierge(sess); !strings.Contains(r.Texto, "Confirma a reserva de Salão de festas em 15 de novembro de 2026 para A - 101? (sim/não)") {
+	if r = ultimoConcierge(sess); !strings.Contains(r.Texto, "Confirma a solicitação de Opção verde em 15 de novembro de 2026 para A - 101? (sim/não)") {
 		t.Fatalf("confirmação renderizada do caso.yaml: %q", r.Texto)
 	}
 	cart, _ = st.Ler(ctx, contatoDeTeste(t, "adm-a"))
@@ -99,7 +100,7 @@ func TestPedidoDeReservaPeloRegistro(t *testing.T) {
 	}
 	sess = falar(t, svc, "e5", "sim")
 	r = ultimoConcierge(sess)
-	if !strings.Contains(r.Texto, "Reserva confirmada: Salão de festas em 15 de novembro de 2026 (A - 101). Protocolo: MOCK-") {
+	if !strings.Contains(r.Texto, "Solicitação confirmada: Opção verde em 15 de novembro de 2026 (A - 101). Protocolo: MOCK-") {
 		t.Fatalf("output do caso com o protocolo do recurso: %q", r.Texto)
 	}
 	cart, _ = st.Ler(ctx, contatoDeTeste(t, "adm-a"))
@@ -135,7 +136,7 @@ func TestPedidoPendenteVaiAoAtendente(t *testing.T) {
 	svc, out, st := servicoComPedidos(t)
 	ctx := context.Background()
 
-	sess := falar(t, svc, "a1", "quero reservar o salão")
+	sess := falar(t, svc, "a1", "quero solicitar a opção verde")
 	prot := ultimoConcierge(sess).Pedidos[0].Protocolo
 	sess = falar(t, svc, "a2", "quero falar com um atendente")
 	if sess.Transbordo == nil || !sess.Transbordo.Ativo || !strings.Contains(sess.Transbordo.Motivo, prot) || !strings.Contains(sess.Transbordo.Motivo, "falta") {
@@ -146,8 +147,8 @@ func TestPedidoPendenteVaiAoAtendente(t *testing.T) {
 	if p.Estado != pedidos.ComAtendente || !strings.Contains(p.Resumo, "Falta:") || !strings.Contains(p.Resumo, "Pergunta em aberto") {
 		t.Fatalf("pedido com o atendente e resumo: %s %q", p.Estado, p.Resumo)
 	}
-	// o atendente informa a área e a data, sem confirmar: o motor pede a confirmação a ele
-	_, p, saida, err := svc.PreencherPedido(ctx, sess.Protocolo, prot, "Ana", map[string]any{"area": "salao", "data": "2026-12-20"}, false)
+	// o atendente informa a opção e a data, sem confirmar: o motor pede a confirmação a ele
+	_, p, saida, err := svc.PreencherPedido(ctx, sess.Protocolo, prot, "Ana", map[string]any{"opcao": "verde", "data": "2026-12-20"}, false)
 	if err != nil || saida.Tipo != "confirmar" || p.Estado != pedidos.ComAtendente {
 		t.Fatalf("faltava confirmar: %v %+v %s", err, saida, p.Estado)
 	}
@@ -157,7 +158,7 @@ func TestPedidoPendenteVaiAoAtendente(t *testing.T) {
 		t.Fatalf("confirmado pelo atendente executa: %v %+v %s", err, saida, p.Estado)
 	}
 	itens := out.Itens("344200011995")
-	if len(itens) != antes+1 || !strings.Contains(itens[len(itens)-1].Texto, "Reserva confirmada: Salão de festas em 20 de dezembro de 2026") {
+	if len(itens) != antes+1 || !strings.Contains(itens[len(itens)-1].Texto, "Solicitação confirmada: Opção verde em 20 de dezembro de 2026") {
 		t.Fatalf("resultado devia ir ao morador: %+v", itens[len(itens)-1])
 	}
 	if ult := sess.Turnos[len(sess.Turnos)-1]; ult.Quem != "concierge" || len(ult.Pedidos) != 1 || ult.Pedidos[0].Evento != "concluido" {
@@ -169,7 +170,7 @@ func TestPedidoPendenteVaiAoAtendente(t *testing.T) {
 		t.Fatal("pedido inexistente devia falhar")
 	}
 	cart, _ = st.Ler(ctx, contatoDeTeste(t, "adm-a"))
-	p2 := cart.Novo(mustContrato(t, svc), "reserva-area-comum", "101", pedidos.Origem{})
+	p2 := cart.Novo(mustContrato(t, svc), "solicitacao-teste", "101", pedidos.Origem{})
 	_ = st.Gravar(ctx, contatoDeTeste(t, "adm-a"), cart)
 	if _, _, _, err := svc.PreencherPedido(ctx, sess.Protocolo, p2.Protocolo, "Ana", map[string]any{"data": "ontem"}, false); err == nil || !strings.Contains(err.Error(), "data") {
 		t.Fatalf("valor inválido do atendente é rejeitado: %v", err)
@@ -181,7 +182,7 @@ func TestPedidoPendenteVaiAoAtendente(t *testing.T) {
 
 func mustContrato(t *testing.T, svc *Servico) *pedidos.Contrato {
 	t.Helper()
-	c, err := okf.LoadCaso(filepath.Join(svc.Cat.(*okf.Catalogo).Root, "agentes", "concierge", "agentes", "reserva-area-comum", "caso.yaml"))
+	c, err := okf.LoadCaso(filepath.Join(svc.Cat.(*okf.Catalogo).Root, "agentes", "concierge", "agentes", "solicitacao-teste", "caso.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,11 +199,11 @@ func mustContrato(t *testing.T, svc *Servico) *pedidos.Contrato {
 func TestPendenciasNaoDormem(t *testing.T) {
 	svc, _, st := servicoComPedidos(t)
 	ctx := context.Background()
-	sess := falar(t, svc, "n1", "quero reservar uma área comum")
+	sess := falar(t, svc, "n1", "quero solicitar uma opção")
 	prot := ultimoConcierge(sess).Pedidos[0].Protocolo
 	sess = falar(t, svc, "n2", "posso fazer barulho depois das 22h?")
 	r := ultimoConcierge(sess)
-	if !strings.Contains(r.Texto, "Ainda sobre reserva de área comum ("+prot+")") || !strings.Contains(r.Texto, "Qual área você quer reservar?") || strings.Contains(r.Texto, "cancelar "+prot) {
+	if !strings.Contains(r.Texto, "Ainda sobre solicitação de teste ("+prot+")") || !strings.Contains(r.Texto, "Qual opção você quer solicitar?") || strings.Contains(r.Texto, "cancelar "+prot) {
 		t.Fatalf("a pergunta em aberto devia voltar junto com a resposta: %q", r.Texto)
 	}
 	if r.Agente != "agentes/concierge" || len(r.Pedidos) != 1 || r.Pedidos[0].Evento != "lembrete" {
@@ -226,7 +227,7 @@ func TestPendenciasNaoDormem(t *testing.T) {
 // "cancelar P-XXXXX" vale sempre, em código, por cima do extrator.
 func TestCancelarPorProtocolo(t *testing.T) {
 	svc, _, st := servicoComPedidos(t)
-	sess := falar(t, svc, "c1", "quero reservar uma área comum")
+	sess := falar(t, svc, "c1", "quero solicitar uma opção")
 	prot := ultimoConcierge(sess).Pedidos[0].Protocolo
 	sess = falar(t, svc, "c2", "cancelar "+strings.ToLower(prot))
 	r := ultimoConcierge(sess)
@@ -243,7 +244,7 @@ func TestCancelarPorProtocolo(t *testing.T) {
 func TestRemoverPedidoEncerrado(t *testing.T) {
 	svc, _, st := servicoComPedidos(t)
 	ctx := context.Background()
-	sess := falar(t, svc, "r1", "quero reservar uma área comum")
+	sess := falar(t, svc, "r1", "quero solicitar uma opção")
 	prot := ultimoConcierge(sess).Pedidos[0].Protocolo
 	if err := svc.RemoverPedido(ctx, contatoDeTeste(t, "adm-a"), prot); err == nil {
 		t.Fatalf("pedido aberto não pode ser removido")
@@ -288,8 +289,8 @@ func (e *extratorFila) Extrair(ctx context.Context, in pedidos.Entrada) (pedidos
 	e.vez++
 	if e.vez == 1 {
 		return pedidos.Extracao{Pedidos: []pedidos.PedidoExtraido{
-			{Caso: "reserva_area_comum", Valores: map[string]any{}, Trecho: "reservar a churrasqueira"},
-			{Caso: "agendar_mudanca", Valores: map[string]any{}, Trecho: "agendar minha mudança"},
+			{Caso: "solicitacao_teste", Valores: map[string]any{}, Trecho: "solicitar a opção azul"},
+			{Caso: "segundo_teste", Valores: map[string]any{}, Trecho: "fazer o segundo pedido"},
 		}}, nil
 	}
 	return pedidos.Regras{}.Extrair(ctx, in)
@@ -304,12 +305,12 @@ func TestPedidosUmPorVez(t *testing.T) {
 	svc.ExtratorPedidos = &extratorFila{}
 	ctx := context.Background()
 
-	sess := falar(t, svc, "f1", "quero reservar a churrasqueira e agendar minha mudança")
+	sess := falar(t, svc, "f1", "quero solicitar a opção azul e fazer o segundo pedido")
 	r := ultimoConcierge(sess)
-	if !strings.Contains(r.Texto, "Qual área você quer reservar?") || strings.Contains(r.Texto, "data você gostaria de agendar a mudança") {
+	if !strings.Contains(r.Texto, "Qual opção você quer solicitar?") || strings.Contains(r.Texto, "Qual data para o segundo pedido") {
 		t.Fatalf("só o primeiro pedido pergunta: %q", r.Texto)
 	}
-	if !strings.Contains(r.Texto, "um pedido por vez") || !strings.Contains(r.Texto, "agendamento de mudança") {
+	if !strings.Contains(r.Texto, "um pedido por vez") || !strings.Contains(r.Texto, "segundo pedido de teste") {
 		t.Fatalf("o morador sabe a ordem: %q", r.Texto)
 	}
 	cart, _ := st.Ler(ctx, contatoDeTeste(t, "adm-a"))
@@ -319,14 +320,14 @@ func TestPedidosUmPorVez(t *testing.T) {
 	// turno sobre outra coisa: só o ativo lembra; o da fila fica quieto
 	sess = falar(t, svc, "f2", "posso fazer barulho depois das 22h?")
 	r = ultimoConcierge(sess)
-	if !strings.Contains(r.Texto, "Qual área você quer reservar?") || strings.Contains(r.Texto, "mudança") {
+	if !strings.Contains(r.Texto, "Qual opção você quer solicitar?") || strings.Contains(r.Texto, "segundo pedido") {
 		t.Fatalf("lembrete só do ativo: %q", r.Texto)
 	}
 	// cancela o ativo: o próximo é puxado no mesmo turno
 	prot := cart.Abertos()[0].Protocolo
 	sess = falar(t, svc, "f3", "cancelar "+prot)
 	r = ultimoConcierge(sess)
-	if !strings.Contains(r.Texto, "cancelado") || !strings.Contains(r.Texto, "data você gostaria de agendar a mudança") {
+	if !strings.Contains(r.Texto, "cancelado") || !strings.Contains(r.Texto, "Qual data para o segundo pedido") {
 		t.Fatalf("o próximo da fila é puxado quando o ativo termina: %q", r.Texto)
 	}
 }

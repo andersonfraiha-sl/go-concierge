@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,6 +25,7 @@ import (
 	"go-concierge/internal/harness/canais"
 	admin "go-concierge/internal/harness/configuracao"
 	"go-concierge/internal/harness/memoria"
+	"go-concierge/internal/testutil/semente"
 )
 
 // acessosFake monta o Acesso como o Postgres: papéis iniciais, as atribuições do usuário e o
@@ -122,14 +122,11 @@ func (f *canaisConfigFake) ListarMetadados(_ context.Context, company string) ([
 // casos "com permissão" não tocam no okf do repositório.
 func novoAmbienteRotas(t *testing.T) ambienteRotas {
 	t.Helper()
-	raiz := t.TempDir()
-	for _, pasta := range []string{"agentes", "nexus"} {
-		origem := filepath.Join("..", "..", "..", "..", "okf", pasta)
-		destino := filepath.Join(raiz, pasta)
-		if err := os.CopyFS(destino, os.DirFS(origem)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	return novoAmbienteRotasEm(t, semente.Copiar(t))
+}
+
+func novoAmbienteRotasEm(t *testing.T, raiz string) ambienteRotas {
+	t.Helper()
 	cat, err := okf.NewCatalogo(raiz)
 	if err != nil {
 		t.Fatal(err)
@@ -243,8 +240,8 @@ func TestRotasExigemPermissao(t *testing.T) {
 		{nome: "estado do copiloto", metodo: "GET", url: "/api/copiloto/estado", sem: "sem-papel", com: "operador-a", quer: 200},
 		{nome: "perguntar ao copiloto", metodo: "POST", url: "/api/copiloto", corpo: `{}`, sem: "sem-papel", com: "operador-a", quer: 503},
 		{nome: "listar skills", metodo: "GET", url: "/api/skills", sem: "sem-papel", com: "operador-a", quer: 200},
-		{nome: "textos da skill", metodo: "GET", url: "/api/skills/agendar-mudanca", sem: "sem-papel", com: "operador-a", quer: 200},
-		{nome: "fluxo da skill", metodo: "GET", url: "/api/skills/agendar-mudanca/fluxo", sem: "sem-papel", com: "operador-a", quer: 200},
+		{nome: "textos da skill", metodo: "GET", url: "/api/skills/liberacao-visitante", sem: "sem-papel", com: "operador-a", quer: 200},
+		{nome: "fluxo da skill", metodo: "GET", url: "/api/skills/liberacao-visitante/fluxo", sem: "sem-papel", com: "operador-a", quer: 200},
 		{nome: "criar skill", metodo: "POST", url: "/api/skills", corpo: `{}`, sem: "construtor-a", com: "admin", quer: 400},
 		{nome: "duplicar skill", metodo: "POST", url: "/api/skills/nao-existe/duplicar", corpo: `{}`, sem: "construtor-a", com: "admin", quer: 400},
 		{nome: "salvar textos", metodo: "PUT", url: "/api/skills/nao-existe/textos", corpo: `{}`, sem: "construtor-a", com: "admin", quer: 422},
@@ -272,7 +269,6 @@ func TestRotasExigemPermissao(t *testing.T) {
 		{nome: "config do atende", metodo: "GET", url: "/api/atende/config?administradora=adm-a", sem: "construtor-a", com: "admin", quer: 200},
 		{nome: "caixa de saida inteira", metodo: "GET", url: "/api/atende/saidas?administradora=adm-a", sem: "construtor-a", com: "admin", quer: 200},
 		// conversas.atender na administradora da sessão
-		{nome: "transbordo", metodo: "POST", url: "/api/atende/transbordo?company_id=adm-a", corpo: `{"sessao_id":"` + amb.sessaoA + `","acao":"x"}`, sem: "gestor-b", com: "operador-a", quer: 400},
 		{nome: "reiniciar sessao", metodo: "DELETE", url: "/api/atende/sessao?id=" + sess(amb.sessaoA2) + "&company_id=adm-a", sem: "gestor-b", com: "operador-a", quer: 200},
 		// pedidos
 		{nome: "pedidos", metodo: "GET", url: "/api/pedidos?phone=" + tel + "&administradora=adm-a", sem: "gestor-b", com: "operador-a", quer: 200},
@@ -590,12 +586,11 @@ func TestUsuarioSemeadoSoValeEmModoDev(t *testing.T) {
 	}
 }
 
-func TestTransbordoNaoEcoaErroInterno(t *testing.T) {
+func TestRotaAdministrativaDeTransbordoRemovida(t *testing.T) {
 	amb := novoAmbienteRotas(t)
-	// responder sem transbordo ativo é recusado pelo serviço; o erro dele não vai na resposta
-	w := amb.pedir(t, "admin", "POST", "/api/atende/transbordo?company_id=adm-a", `{"sessao_id":"`+amb.sessaoA+`","acao":"responder","texto":"oi"}`)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "TRANSBORDO_RECUSADO") || strings.Contains(w.Body.String(), "assuma o atendimento") {
-		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	w := amb.pedir(t, "admin", http.MethodPost, "/api/atende/transbordo?company_id=adm-a", `{"acao":"assumir"}`)
+	if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("rota removida: status %d: %s", w.Code, w.Body.String())
 	}
 }
 

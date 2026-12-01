@@ -1,7 +1,6 @@
 package atendimento
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 
 	"go-concierge/internal/escopo"
 	harness "go-concierge/internal/harness/agentes"
+	okf "go-concierge/internal/harness/conteudo"
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/pii"
 	"go-concierge/internal/harness/pedidos"
@@ -774,8 +774,8 @@ func (s *Servico) marcarConfirmacoesEntregues(ctx context.Context, contato escop
 		if p == nil || p.Estado != pedidos.Confirmando || p.Confirmacao == nil || p.Confirmacao.Resposta != "" || p.Confirmacao.Texto != turno.confirmacaoTexto || p.Confirmacao.Entregue == nil || *p.Confirmacao.Entregue {
 			continue
 		}
-		var atuais, enviados bytes.Buffer
-		if json.Compact(&atuais, p.Confirmacao.Valores) != nil || json.Compact(&enviados, turno.confirmacaoValores) != nil || !bytes.Equal(atuais.Bytes(), enviados.Bytes()) {
+		iguais, err := p.Confirmacao.MesmosValores(turno.confirmacaoValores)
+		if err != nil || !iguais {
 			continue
 		}
 		entregue := true
@@ -825,6 +825,21 @@ func (s *Servico) Carteira(ctx context.Context, contato escopo.Contato) (pedidos
 	if s.Pedidos == nil {
 		return pedidos.Carteira{}, nil, errors.New("pedidos desligados")
 	}
+	cat := s.catalogoDoContexto(ctx)
+	if s.Catalogos != nil {
+		var err error
+		cat, err = s.Catalogos.Carregar(ctx, contato.CompanyID, contato.CondoID)
+		if err != nil {
+			return pedidos.Carteira{}, nil, err
+		}
+	}
+	return s.CarteiraComCatalogo(ctx, contato, cat)
+}
+
+func (s *Servico) CarteiraComCatalogo(ctx context.Context, contato escopo.Contato, cat okf.Catalogo) (pedidos.Carteira, map[string][]*pedidos.Slot, error) {
+	if s.Pedidos == nil {
+		return pedidos.Carteira{}, nil, errors.New("pedidos desligados")
+	}
 	desbloquear := s.bloquearPedidos(contato)
 	defer desbloquear()
 	cart, err := s.carregarCarteira(ctx, contato)
@@ -832,11 +847,11 @@ func (s *Servico) Carteira(ctx context.Context, contato escopo.Contato) (pedidos
 		return cart, nil, err
 	}
 	slots := map[string][]*pedidos.Slot{}
-	dir, err := s.Cat.ResolveAgente(s.Agente)
+	dir, err := cat.ResolveAgente(s.Agente)
 	if err != nil {
 		return cart, slots, nil
 	}
-	raiz, err := s.Cat.Load(dir)
+	raiz, err := cat.Load(dir)
 	if err != nil {
 		return cart, slots, nil
 	}

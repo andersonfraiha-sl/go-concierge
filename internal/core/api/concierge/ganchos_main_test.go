@@ -118,7 +118,7 @@ func TestLogsSemPII(t *testing.T) {
 	slog.SetDefault(novoRegistro(&saida))
 	t.Cleanup(func() { slog.SetDefault(anterior) })
 	s, conjunto, svc := servidorComGanchos(t)
-	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}
