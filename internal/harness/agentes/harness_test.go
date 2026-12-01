@@ -15,6 +15,7 @@ import (
 	"go-concierge/internal/harness/ganchos/fixos"
 	"go-concierge/internal/harness/provedores/mcp"
 	"go-concierge/internal/harness/provedores/nexus"
+	harnesstest "go-concierge/internal/harness/testutil"
 )
 
 func semEnv(string) string { return "" }
@@ -23,7 +24,7 @@ func semEnv(string) string { return "" }
 // e devolve o concierge.
 func catalogoExemplo(t *testing.T) (*okf.Catalogo, *okf.Agent) {
 	t.Helper()
-	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "okf"))
+	cat, err := okf.NewCatalogo(harnesstest.Catalogo(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +248,7 @@ func TestChamarRecursoRecusaEscritaENaoDeclarado(t *testing.T) {
 	if !strings.Contains(erroDe(out), "motor determinístico") {
 		t.Errorf("escrita direta deveria ser recusada; veio %v", out)
 	}
-	out = chama(t, lib, "chamar_recurso", map[string]any{"nome": "areas.listar"})
+	out = chama(t, lib, "chamar_recurso", map[string]any{"nome": "opcoes.listar"})
 	if !strings.Contains(erroDe(out), "não está declarado") {
 		t.Errorf("recurso não declarado deveria ser recusado; veio %v", out)
 	}
@@ -471,8 +472,8 @@ func TestRecursoLocalNaoDependeDoNexus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reservas := ag.Subagentes["reserva-area-comum"]
-	out, err := reservas.chamarRecurso(context.Background(), &argsRecurso{Nome: "unidades.listar"})
+	solicitacao := ag.Subagentes["solicitacao-teste"]
+	out, err := solicitacao.chamarRecurso(context.Background(), &argsRecurso{Nome: "unidades.listar"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +487,7 @@ func TestRecursoLocalNaoDependeDoNexus(t *testing.T) {
 	cfg.Locais = nil
 	cfg.MCP = nil
 	ag2, _ := Build(context.Background(), cat, a, cfg)
-	out2, _ := ag2.Subagentes["reserva-area-comum"].chamarRecurso(context.Background(), &argsRecurso{Nome: "unidades.listar"})
+	out2, _ := ag2.Subagentes["solicitacao-teste"].chamarRecurso(context.Background(), &argsRecurso{Nome: "unidades.listar"})
 	if !strings.Contains(erroDe(out2), "indisponível") {
 		t.Fatalf("sem MCP o alias não deve usar mock: %+v", out2)
 	}
@@ -580,8 +581,8 @@ func TestMockEscolheRotaPorGlossario(t *testing.T) {
 	if r := m.escolherRota("até que horas a piscina abre? qual o horário da portaria?"); r != "faq" {
 		t.Errorf("horários → faq; veio %s", r)
 	}
-	if r := m.escolherRota("vou fazer uma reforma com pintor na sala"); r != "comunicar-obra" {
-		t.Errorf("reforma → comunicar-obra (caso de uso trazido do catálogo); veio %s", r)
+	if r := m.escolherRota("boa noite"); r != "self" {
+		t.Errorf("saudação → self; veio %s", r)
 	}
 	if r := m.escolherRota("quero liberar a entrada de um visitante"); r != "liberacao-visitante" {
 		t.Errorf("visitante → liberacao-visitante; veio %s", r)

@@ -328,7 +328,7 @@ func TestProcessarRecusaTelefoneDiferenteDoB2C(t *testing.T) {
 }
 
 func TestProcessarComMockEOutbox(t *testing.T) {
-	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}

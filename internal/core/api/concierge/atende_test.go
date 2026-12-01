@@ -34,7 +34,7 @@ import (
 type tokenIdentidadeFake struct{}
 
 func TestWebhookAtendeProcessaMensagemNormalizada(t *testing.T) {
-	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestWebhookAtendeProcessaMensagemNormalizada(t *testing.T) {
 // de rede, timeout na resposta). O mesmo id duas vezes não pode virar dois turnos do morador
 // nem duas respostas do concierge para quem já foi atendido.
 func TestWebhookEventoDuplicadoNaoRepeteTurno(t *testing.T) {
-	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,6 +517,15 @@ func servidorComSessoes(t *testing.T, implantacao escopo.Implantacao) *servidor 
 	for id, adm := range map[string]string{"s-a": "adm-a", "s-b": "adm-b"} {
 		sess := &atende.Sessao{ID: id, CompanyID: adm, ChannelID: uuid.New(), AdministradoraID: adm, Protocolo: "P-" + id, Origem: entrada.Origem{Conector: "atende-emulado"}, Contato: entrada.Contato{Phone: "5511999999999"}, Destino: entrada.Destino{Conector: "atende-emulado"}, AtualizadaEm: time.Now()}
 		r, err := sess.Registro()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var dados map[string]any
+		if err := json.Unmarshal(r.Dados, &dados); err != nil {
+			t.Fatal(err)
+		}
+		dados["escopo"] = escopo.Contato{CompanyID: r.CompanyID, CondoID: r.CondoID, Telefone: r.UserPhone}
+		r.Dados, err = json.Marshal(dados)
 		if err != nil {
 			t.Fatal(err)
 		}

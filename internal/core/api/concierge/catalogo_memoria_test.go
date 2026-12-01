@@ -16,7 +16,7 @@ import (
 func TestCatalogoEmMemoriaPreservaEscritasIndependentes(t *testing.T) {
 	db := bancotest.Novo(t)
 	pg := catalogo.NovoPostgres(db.Ent)
-	semente, err := catalogo.LerDisco(filepath.Join("..", "..", "..", "..", "okf"))
+	semente, err := catalogo.LerDisco(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -198,7 +198,7 @@
     const el = $('#recursosNexus');
     const lista = estado.nexus.recursos || [];
     $('#nexusResumo').textContent = `${plural(lista.length, 'recurso', 'recursos')} · ${esc(estado.nexus.account)}`;
-    $('#nexusDica span').textContent = estado.nexus.conferido ? `Origem: ${esc(estado.nexus.origem)}. A assinatura (params*) é a do MCP; o payload do condomínio preenche o que o agente não passar.` : 'Nexus indisponível: defina NEXUS_BASE_URL ou um instantâneo em okf/nexus/<account>.yaml.';
+    $('#nexusDica span').textContent = estado.nexus.conferido ? `Origem: ${esc(estado.nexus.origem)}. A assinatura (params*) é a do MCP; o payload do condomínio preenche o que o agente não passar.` : 'Nexus indisponível: configure NEXUS_BASE_URL ou inclua seeds/catalogo/nexus/<account>.yaml na semente para um banco vazio.';
     const q = ($('#filtroRecursos').value || '').trim().toLowerCase();
     const vis = lista.filter((r) => !q || (r.name + ' ' + (r.titulo || '') + ' ' + (r.description || '') + ' ' + r.kind + ' ' + r.visibility).toLowerCase().includes(q));
     if (!vis.length) { el.innerHTML = `<div class="cat-vazio">${lista.length ? 'nada com esse filtro' : estado.nexus.conferido ? 'a account não tem recursos' : 'Nexus indisponível'}</div>`; return; }
@@ -230,7 +230,7 @@
     f.reset();
     f.dataset.original = r ? r.name : '';
     $('#drawerRecursoTitulo').textContent = r ? (r.titulo || r.name) : 'Novo recurso';
-    $('#recursoArquivo').textContent = `okf/nexus/${estado.nexus.account}.yaml`;
+    $('#recursoArquivo').textContent = `Catálogo no banco: nexus/${estado.nexus.account}.yaml`;
     $('#btnRemoverRecurso').hidden = !r;
     $('#recursoStatus').textContent = '';
     if (r) {

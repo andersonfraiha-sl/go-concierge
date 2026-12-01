@@ -120,7 +120,7 @@ func TestValidarFluxoIgnoraExtraQueNaoRepete(t *testing.T) {
 }
 
 func TestSkillsRealmenteExistentesSaoGravaveis(t *testing.T) {
-	catalogo, err := LerRecursosFixture("../../../../okf/nexus/cond-001.yaml")
+	catalogo, err := LerRecursosFixture("../../../../seeds/catalogo/nexus/cond-001.yaml")
 	if err != nil {
 		t.Fatalf("ler catálogo: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestSkillsRealmenteExistentesSaoGravaveis(t *testing.T) {
 		}
 		return catalogo[i].Write
 	}
-	arquivos, err := filepath.Glob("../../../../okf/agentes/*/agentes/*/caso.yaml")
+	arquivos, err := filepath.Glob("../../../../seeds/catalogo/agentes/*/agentes/*/caso.yaml")
 	if err != nil || len(arquivos) == 0 {
 		t.Fatalf("nenhum caso.yaml encontrado: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestReclassificarMantemRecursoVazio(t *testing.T) {
 
 func TestReclassificar(t *testing.T) {
 	entrada := Fluxo{Blocos: []Bloco{
-		{ID: "b1", Tipo: BlocoBuscar, Recurso: "mudancas.agendar"},
+		{ID: "b1", Tipo: BlocoBuscar, Recurso: "visitantes.liberar"},
 		{ID: "b2", Tipo: BlocoGravar, Recurso: "x.get-a"},
 		{ID: "b3", Tipo: BlocoConfirmar, Texto: "ok?"},
 	}}
@@ -183,17 +183,17 @@ func TestClassificarFerramenta(t *testing.T) {
 		"gruvi.bff.building-operation.get-company-by-document-controller-handle": false,
 		"gruvi.bff.building-operation.fetch-unit-packages-controller-handle":     false,
 		"gruvi.bff.building-operation.create-visit-controller-handle":            true,
-		"mudancas.agendar":         true,
-		"health":                   false,
-		"unidades.listar":          false,
-		"cadastro.consultar-dados": false,
-		"faq.buscar":               false,
-		"perfil.obter_email":       false,
-		"boleto.ler":               false,
-		"saldo.ver":                false,
-		"areas.reservar":           true,
-		"reserva.verificar":        true,
-		"recibo.lerdo":             true,
+		"visitantes.liberar":     true,
+		"health":                 false,
+		"unidades.listar":        false,
+		"perfil.consultar-dados": false,
+		"faq.buscar":             false,
+		"perfil.obter_email":     false,
+		"documento.ler":          false,
+		"saldo.ver":              false,
+		"visitantes.autorizar":   true,
+		"visita.verificar":       true,
+		"recibo.lerdo":           true,
 	}
 	for nome, want := range tests {
 		if got := EscritaPeloNome(nome); got != want {

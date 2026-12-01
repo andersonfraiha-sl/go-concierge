@@ -18,7 +18,7 @@ import (
 const (
 	arquivoNovo    = "agentes/concierge/knowledge/novo.md"
 	arquivoPersona = "agentes/concierge/persona.md"
-	arquivoDoCaso  = "agentes/concierge/agentes/agendar-mudanca/caso.yaml"
+	arquivoDoCaso  = "agentes/concierge/agentes/liberacao-visitante/caso.yaml"
 )
 
 func ambienteDeArquivos(t *testing.T) (ambienteRotas, *catalogo.Postgres) {
@@ -269,7 +269,7 @@ func TestArquivosQueQuebramOCatalogoResponde422ENadaMuda(t *testing.T) {
 	}{
 		{
 			"yaml inválido num agente existente junto de escritas boas",
-			[]arquivoDoPacote{arquivoTexto(arquivoNovo, "# bom\n"), arquivoTexto("agentes/concierge/agentes/agendar-mudanca/agent.yaml", "nome: [\n")},
+			[]arquivoDoPacote{arquivoTexto(arquivoNovo, "# bom\n"), arquivoTexto("agentes/concierge/agentes/liberacao-visitante/agent.yaml", "nome: [\n")},
 			[]string{arquivoDoCaso},
 		},
 		{

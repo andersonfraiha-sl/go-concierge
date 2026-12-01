@@ -1,14 +1,14 @@
 // okf-run: roda um agente OKF pela linha de comando, com o harness Eino.
 //
-//	okf-run -root ./okf -agente agentes/concierge "posso fazer barulho depois das 22h?"
-//	okf-run -root ./okf -agente agentes/concierge --inspecionar
+//	okf-run -root ./seeds/catalogo -agente agentes/concierge "posso fazer barulho depois das 22h?"
+//	okf-run -root ./seeds/catalogo -agente agentes/concierge --inspecionar
 //	okf-run -phone 5511999990001 "quero liberar um visitante"     (identidade pelo Nexus)
 //	okf-run -autenticado "quais são as minhas unidades?"          (simula morador identificado)
 //
 // O provedor vem do .env: Vertex AI com ADC por padrão, ou outro LLM_MODE explícito.
 // Com -mock o modelo é o falso: roteia por palavras-chave e responde com o dado lido,
 // sem rede. Os recursos vêm do Nexus (NEXUS_BASE_URL, NEXUS_TOKEN, DEFAULT_ACCOUNT_ID)
-// ou do instantâneo okf/nexus/<account>.yaml. --inspecionar imprime a projeção, as
+// ou do instantâneo seeds/catalogo/nexus/<account>.yaml. --inspecionar imprime a projeção, as
 // tools e os recursos declarados com o estado, sem gastar cota.
 package main
 
@@ -48,7 +48,7 @@ func executar() int {
 		}
 	}
 	defer func() { limpar() }()
-	root := flag.String("root", "okf", "raiz do catálogo (agentes/, nexus/)")
+	root := flag.String("root", "seeds/catalogo", "raiz do catálogo (agentes/, nexus/)")
 	agente := flag.String("agente", "agentes/concierge", "caminho relativo do agente")
 	inspecionar := flag.Bool("inspecionar", false, "imprime a projeção, o roteador, as tools e os recursos declarados; não chama o modelo")
 	modelo := flag.String("modelo", "", "id do modelo no provedor (padrão: agent.yaml, senão MODEL_PLANNER do .env, senão o padrão do provedor)")
@@ -62,7 +62,7 @@ func executar() int {
 	companyID := flag.String("company", "", "empresa Nexus dona do canal; padrão NEXUS_COMPANY_ID")
 	apiURL := flag.String("api-url", "", "API pública do Concierge; padrão CONCIERGE_API_URL ou http://localhost:8090; credenciais limitadas a loopback:8090 e studio.avancado global")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "uso: okf-run [-root okf] [-agente agentes/x] [-modelo id] [-mock] [-json] [-phone n | -autenticado] \"mensagem\"\n     okf-run [-root okf] [-agente agentes/x] --inspecionar\n\n")
+		fmt.Fprintf(os.Stderr, "uso: okf-run [-root seeds/catalogo] [-agente agentes/x] [-modelo id] [-mock] [-json] [-phone n | -autenticado] \"mensagem\"\n     okf-run [-root seeds/catalogo] [-agente agentes/x] --inspecionar\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

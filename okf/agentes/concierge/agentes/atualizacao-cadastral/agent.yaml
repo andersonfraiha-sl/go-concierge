@@ -1,7 +1,0 @@
-nome: atualizacao-cadastral
-tipo: operador
-descricao: 'Atualiza dados cadastrais da unidade (e-mail, veículo, pets...). Os campos
-  do formulário mudam conforme a unidade escolhida.'
-recursos:
-- unidades.listar
-- cadastro.campos

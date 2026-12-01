@@ -16,7 +16,7 @@ import (
 
 func TestCatalogoMemoriaEquivaleALeituraDaBase(t *testing.T) {
 	_, arquivo, _, _ := runtime.Caller(0)
-	raiz := filepath.Join(filepath.Dir(arquivo), "..", "..", "..", "okf")
+	raiz := filepath.Join(filepath.Dir(arquivo), "..", "..", "..", "seeds", "catalogo")
 	lista, err := corecatalogo.LerDisco(raiz)
 	if err != nil {
 		t.Fatal(err)

@@ -178,10 +178,10 @@ func TestPreencherPedidoRegistraSomenteParteEntregue(t *testing.T) {
 	pedidos.Agora = func() time.Time { return time.Date(2026, 10, 28, 12, 0, 0, 0, time.Local) }
 	defer func() { pedidos.Agora = time.Now }()
 	svc, _, _ := servicoComPedidos(t)
-	sess := falar(t, svc, "parcial-1", "quero reservar o salão")
+	sess := falar(t, svc, "parcial-1", "quero solicitar a opção verde")
 	protocolo := ultimoConcierge(sess).Pedidos[0].Protocolo
 	sess = falar(t, svc, "parcial-2", "quero falar com um atendente")
-	if _, _, _, err := svc.PreencherPedido(context.Background(), sess.ID, protocolo, "Ana", map[string]any{"area": "salao", "data": "2026-12-20"}, false); err != nil {
+	if _, _, _, err := svc.PreencherPedido(context.Background(), sess.ID, protocolo, "Ana", map[string]any{"opcao": "verde", "data": "2026-12-20"}, false); err != nil {
 		t.Fatal(err)
 	}
 	svc.Sender = senderFunc(func(context.Context, entrada.Destino, string) error {

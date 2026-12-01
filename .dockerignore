@@ -9,6 +9,8 @@ okf-admin.log
 okf/var
 okf/**/.rag
 okf/**/__pycache__
+seeds/catalogo/**/.rag
+seeds/catalogo/**/__pycache__
 apps/backdoor/web/studio/node_modules
 apps/backdoor/web/studio/dist
 .pnpm-store

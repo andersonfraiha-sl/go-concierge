@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go-concierge/internal/core/administracao/copiloto"
+	"go-concierge/internal/testutil/semente"
 )
 
 var atualizarContrato = flag.Bool("atualizar-contrato", false, "regrava os contratos em testdata/contrato")
@@ -43,10 +44,10 @@ func conferirContrato(t *testing.T, nome string, corpo []byte) {
 }
 
 func TestContratosDoStudio(t *testing.T) {
-	amb := novoAmbienteRotas(t)
-	titulo := "Agendar mudança"
+	amb := novoAmbienteRotasEm(t, semente.Copiar(t))
+	titulo := "Consultar encomendas"
 	falso := &copilotoFalso{ops: []copiloto.Operacao{{
-		Tipo: copiloto.PreencherTextos, Skill: "agendar-mudanca", Textos: &copiloto.TextosParciais{Titulo: &titulo},
+		Tipo: copiloto.PreencherTextos, Skill: "encomendas", Textos: &copiloto.TextosParciais{Titulo: &titulo},
 	}}}
 	amb.s.copiloto = falso.responder
 	amb.s.limiteCopiloto = novoLimiteDoCopiloto(time.Now)
@@ -54,8 +55,8 @@ func TestContratosDoStudio(t *testing.T) {
 	casos := []struct{ nome, usuario, metodo, url, corpo string }{
 		{nome: "eu", usuario: "gestor-a", metodo: "GET", url: "/api/eu"},
 		{nome: "skills", usuario: "admin", metodo: "GET", url: "/api/skills"},
-		{nome: "skill-textos", usuario: "admin", metodo: "GET", url: "/api/skills/agendar-mudanca"},
-		{nome: "skill-fluxo", usuario: "admin", metodo: "GET", url: "/api/skills/agendar-mudanca/fluxo"},
+		{nome: "skill-textos", usuario: "admin", metodo: "GET", url: "/api/skills/encomendas"},
+		{nome: "skill-fluxo", usuario: "admin", metodo: "GET", url: "/api/skills/encomendas/fluxo"},
 		{nome: "estado", usuario: "gestor-a", metodo: "GET", url: "/api/admin/estado?administradora=adm-a"},
 		{nome: "copiloto", usuario: "admin", metodo: "POST", url: "/api/copiloto", corpo: pedidoDoCopiloto},
 	}

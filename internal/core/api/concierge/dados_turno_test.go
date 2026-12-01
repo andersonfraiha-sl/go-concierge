@@ -85,7 +85,7 @@ func TestAtendimentoGravaTurnoPorHTTP(t *testing.T) {
 	if _, err := b.Pool.Exec(t.Context(), `INSERT INTO channels(id,company_id,condo_id,name,channel_type,provider,endpoint_identifier,external_channel_id,feature_mode,enabled,root_agent,config_jsonb,updated_at) VALUES($1,'empresa',$2,'Alpha','WHATSAPP','ATENDE','55119000','tenant','INHERIT',true,'agentes/concierge','{"nexus_account_id":"cond-001","gruvi_company_id":"gruvi"}',now())`, channel, condo); err != nil {
 		t.Fatal(err)
 	}
-	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join("..", "..", "..", "..", "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}

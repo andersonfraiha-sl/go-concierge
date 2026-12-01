@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { EXTENSOES } from './extensoes';
 import { abrir, salvar } from './markdownFiel';
 
-const CATALOGO = resolve(import.meta.dirname, '../../../../../../../okf/agentes');
+const CATALOGO = resolve(import.meta.dirname, '../../../../../../../seeds/catalogo/agentes');
 
 const arquivosMarkdown = (pasta: string): string[] =>
   readdirSync(pasta, { withFileTypes: true }).flatMap((item) => {
@@ -35,7 +35,7 @@ describe('markdownFiel', () => {
   }));
 
   it('findsTheRealSkillFiles', () => {
-    expect(arquivos.length).toBeGreaterThan(30);
+    expect(arquivos.length).toBeGreaterThan(15);
   });
 
   it.each(arquivos)('returnsRealFileByteForByte: $nome', ({ conteudo }) => {

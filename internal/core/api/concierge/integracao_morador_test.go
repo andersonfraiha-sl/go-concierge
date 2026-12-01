@@ -149,7 +149,7 @@ func TestPedidosPelaIntegracao(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cart := pedidos.Carteira{Pedidos: []*pedidos.Pedido{{Protocolo: "PED-1", Caso: "boleto", Estado: pedidos.Coletando}}}
+	cart := pedidos.Carteira{Pedidos: []*pedidos.Pedido{{Protocolo: "PED-1", Caso: "encomendas", Estado: pedidos.Coletando}}}
 	if err := registro.Gravar(t.Context(), contato, cart); err != nil {
 		t.Fatal(err)
 	}

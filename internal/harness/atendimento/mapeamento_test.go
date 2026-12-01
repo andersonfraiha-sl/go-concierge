@@ -22,7 +22,7 @@ func (mapeamentoIndisponivel) Ler(context.Context) (admin.Mapeamento, error) {
 // Ações do atendente montam a sessão relendo o mapeamento. Sem conseguir lê-lo, não se sabe
 // o que a administradora desligou nem qual account usar: nada é montado (falha fechada).
 func TestAgenteDaSessaoSemMapeamentoFalha(t *testing.T) {
-	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "okf"))
+	cat, err := okf.NewCatalogo(filepath.Join(raizDoRepo(t), "seeds", "catalogo"))
 	if err != nil {
 		t.Fatal(err)
 	}
