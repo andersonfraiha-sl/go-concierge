@@ -1,0 +1,31 @@
+{
+  "caminho": "agentes/concierge/agentes/encomendas",
+  "textos": {
+    "titulo": "Minhas Encomendas",
+    "quandoUsar": "Mostra as encomendas da unidade. Por padrão consulta as que aguardam retirada; também pode consultar entregues ou canceladas quando o morador pedir esse status.\n",
+    "frasesDeExemplo": [
+      "tenho alguma encomenda?",
+      "chegou algum pacote pra mim?",
+      "tem entrega na portaria?",
+      "minhas encomendas já foram entregues?",
+      "tem algum pacote cancelado?"
+    ],
+    "palavrasChave": [
+      "encomenda",
+      "encomendas",
+      "pacote",
+      "pacotes",
+      "entrega",
+      "entregues",
+      "cancelada",
+      "canceladas",
+      "correio",
+      "correspondência",
+      "chegou"
+    ],
+    "resumo": "Mostra as encomendas da unidade.",
+    "visibilidade": "private",
+    "temFluxo": true
+  },
+  "versao": "a7062a0aa1fec11e"
+}

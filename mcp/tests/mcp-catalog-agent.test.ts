@@ -1,23 +1,19 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ToolMessage } from '@langchain/core/messages';
-import { CapabilityViewsServer, capabilityViewsConfigFromEnv, type CapabilitySkillResource, type CapabilitySourceIdentity } from '../src/mcp-capability-views/server.js';
+import { CapabilityViewsServer, capabilityViewsConfigFromEnv, type CapabilitySourceIdentity, type OperationHandler } from '../src/mcp-capability-views/server.js';
 import type { TokenVerifier } from '@prefecthq/fastmcp-ts/server';
-import { connectMcpCatalog } from '../mcp-catalog-agent/catalog.js';
-import { createMcpCatalogAgent, buildMcpCatalogSystemPrompt, mcpCatalogAgentServersFromEnv } from '../mcp-catalog-agent/agent.js';
+import { connectMcpCatalog } from './catalog-client.js';
 import { mcpCatalogAgentServerConfigFromEnv } from '../mcp-catalog-agent/server.js';
-import { SessionRecorder } from '../mcp-catalog-agent/session.js';
 import { buildMcpToolName } from '../mcp-catalog-agent/tool-names.js';
 
 const bearerA = 'fixture-bearer-alpha-secret';
 const bearerB = 'fixture-bearer-beta-secret';
 const appCheck = 'fixture-app-check-secret';
-const llmKey = 'fixture-llm-api-key-secret';
 
 function toolName(input: { source: CapabilitySourceIdentity; operationId: string; method: string; path: string; duplicateOperationId: boolean }): string {
   return buildMcpToolName({ hierarchy: input.source.hierarchy, operationId: input.operationId, method: input.method, path: input.path, duplicateOperationId: input.duplicateOperationId });
@@ -33,7 +29,7 @@ function accessTokenVerifier(): TokenVerifier {
 }
 
 async function startFixtureUpstream(marker: string, options: { barrierCount?: number; echoAuthorization?: boolean } = {}) {
-  const requests: Array<{ method: string; url: string; authorization?: string; appCheck?: string; body: unknown }> = [];
+  const requests: Array<{ method: string; url: string; authorization?: string; appCheck?: string; prepared?: string; body: unknown }> = [];
   let arrivals = 0;
   let releaseBarrier = () => {};
   const barrier = new Promise<void>(resolve => { releaseBarrier = resolve; });
@@ -48,6 +44,7 @@ async function startFixtureUpstream(marker: string, options: { barrierCount?: nu
       url: request.url ?? '/',
       authorization: request.headers.authorization,
       appCheck: request.headers['x-app-check-token'] as string | undefined,
+      prepared: request.headers['x-prepared'] as string | undefined,
       body,
     });
     if (options.barrierCount) {
@@ -113,7 +110,7 @@ async function writeFixtureOpenApi(directory: string): Promise<string> {
   return path;
 }
 
-async function startFixtureViews(openapiPath: string, upstreamUrl: string, options: { requestTokenVerifier?: TokenVerifier; skillResources?: CapabilitySkillResource[] } = {}) {
+async function startFixtureViews(openapiPath: string, upstreamUrl: string, options: { requestTokenVerifier?: TokenVerifier } = {}) {
   const server = new CapabilityViewsServer({
     sources: [{
       id: 'fixture-source',
@@ -123,7 +120,6 @@ async function startFixtureViews(openapiPath: string, upstreamUrl: string, optio
       headerEnv: { 'x-app-check-token': 'MCP_APP_CHECK_TOKEN' },
     }],
     requestTokenVerifier: options.requestTokenVerifier ?? accessTokenVerifier(),
-    skillResources: options.skillResources,
     resolvedSourceHeaders: { 'fixture-source': { 'x-app-check-token': appCheck } },
     toolNameBuilder: input => toolName(input),
     host: '127.0.0.1',
@@ -133,7 +129,7 @@ async function startFixtureViews(openapiPath: string, upstreamUrl: string, optio
   return server;
 }
 
-test('servidor inicia sem token de usuário; o cliente troca Bearer por request em tools e Resources', async () => {
+test('servidor inicia sem token de usuário; o cliente troca Bearer por request em tools', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-request-bearer-'));
   let upstream: Awaited<ReturnType<typeof startFixtureUpstream>> | undefined;
   let server: CapabilityViewsServer | undefined;
@@ -149,16 +145,7 @@ test('servidor inicia sem token de usuário; o cliente troca Bearer por request 
     };
     assert.equal('B2C_CLIENT_KEYCLOAK_TOKEN' in serverEnv, false);
     const serverConfig = capabilityViewsConfigFromEnv(serverEnv);
-    const skillResources: CapabilitySkillResource[] = [{
-      uri: 'skill://gruvi/bff/fixture/request-bearer',
-      name: 'request-bearer-skill',
-      description: 'Skill fixture',
-      mimeType: 'text/markdown',
-      hierarchy: { domain: 'gruvi', service: 'bff', module: 'fixture' },
-      metadata: { hierarchy: { domain: 'gruvi', service: 'bff', module: 'fixture' } },
-      read: async () => 'conteúdo da Skill',
-    }];
-    const activeServer = await startFixtureViews(openapiPath, activeUpstream.url, { requestTokenVerifier: serverConfig.requestTokenVerifier, skillResources });
+    const activeServer = await startFixtureViews(openapiPath, activeUpstream.url, { requestTokenVerifier: serverConfig.requestTokenVerifier });
     server = activeServer;
     const endpoint = new URL('/mcp/gruvi/bff/fixture', activeServer.url);
     assert.equal((await fetch(endpoint)).status, 401);
@@ -175,19 +162,13 @@ test('servidor inicia sem token de usuário; o cliente troca Bearer por request 
     });
     catalog = activeCatalog;
     const definition = activeCatalog.list()[0]!;
-    assert.equal((await activeCatalog.listResources()).length, 1);
     activeToken = bearerB;
-    assert.equal((await activeCatalog.listResources()).length, 1);
-    const skill = await activeCatalog.readResource('fixture', 'skill://gruvi/bff/fixture/request-bearer');
-    const skillContent = skill.contents[0];
-    assert.ok(skillContent && 'text' in skillContent);
-    assert.equal(skillContent.text, 'conteúdo da Skill');
     const entry = activeCatalog.get(definition.name)!;
     const result = await entry.client.callTool({
       name: definition.name,
       arguments: { companyId: 'company-1', filter: { status: 'open', tags: ['tag-one'], settings: { enabled: true } } },
     });
-    assert.ok(tokensRead.length >= 6);
+    assert.ok(tokensRead.length >= 2);
     const firstB = tokensRead.indexOf(bearerB);
     assert.ok(firstB >= 0);
     assert.ok(tokensRead.slice(0, firstB).every(token => token === bearerA));
@@ -251,47 +232,16 @@ test('requests MCP concorrentes preservam Bearer A e B até o BFF e redigem as r
   }
 });
 
-function responseFor(id: string, output: unknown[]) {
-  return {
-    id: 'resp_' + id,
-    object: 'response',
-    created_at: Math.floor(Date.now() / 1000),
-    model: 'gpt-6-luna-fixture',
-    status: 'completed',
-    output,
-    usage: {
-      input_tokens: 13,
-      output_tokens: 5,
-      total_tokens: 18,
-      input_tokens_details: { cached_tokens: 3, cache_write_tokens: 2 },
-      output_tokens_details: { reasoning_tokens: 1 },
-    },
-  };
-}
-
-function functionCall(id: string, name: string, args: unknown) {
-  return { id: 'fc_' + id, call_id: 'call_' + id, type: 'function_call', status: 'completed', name, arguments: JSON.stringify(args) };
-}
-
-async function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([promise, new Promise<T>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(message)), 3000); })]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 test('Naming canônico separa acrônimos, PascalCase e duplicatas sem depender da ordem', () => {
   assert.equal(buildMcpToolName({
     hierarchy: { domain: 'Gruvi', service: 'BFF', module: 'Building_operation' },
     operationId: 'CreateVisitController_handle',
   }), 'gruvi.bff.building-operation.create-visit-controller-handle');
   assert.equal(buildMcpToolName({ hierarchy: { domain: 'API Core' }, operationId: 'FetchJSONSchema' }), 'api-core.fetch-json-schema');
-  const first = buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'mobile' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/mobile/{persona}/companies/{companyId}/communications-parameters', duplicateOperationId: true });
-  const second = buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'mobile' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/mobile/{persona}/companies/{companyId}/ticket-parameters', duplicateOperationId: true });
+  const first = buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'fixture' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/fixture/{companyId}/communications-parameters', duplicateOperationId: true });
+  const second = buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'fixture' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/fixture/{companyId}/ticket-parameters', duplicateOperationId: true });
   assert.notEqual(first, second);
-  assert.equal(first, buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'mobile' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/mobile/{persona}/companies/{companyId}/communications-parameters', duplicateOperationId: true }));
+  assert.equal(first, buildMcpToolName({ hierarchy: { domain: 'gruvi', service: 'bff', module: 'fixture' }, operationId: 'GetParametersController_handle', method: 'GET', path: '/fixture/{companyId}/communications-parameters', duplicateOperationId: true }));
   assert.throws(() => buildMcpToolName({ hierarchy: { domain: 'x'.repeat(60) }, operationId: 'y'.repeat(70) }), /128 caracteres/);
   assert.throws(() => buildMcpToolName({ hierarchy: { domain: '' }, operationId: 'x' }), /inválidos/);
 });
@@ -322,17 +272,16 @@ test('Colisão residual após normalização falha explicitamente no startup', a
   }
 });
 
-test('Catálogo vem do tools/list real: 138 nomes únicos, descrição integral e prompt inicial sem schemas', async () => {
+test('Catálogo BO vem do tools/list real com nomes únicos, descrição integral', async () => {
   const env = {
     UPSTREAM_BASE_URL: 'http://127.0.0.1:1',
     UPSTREAM_AUTH_MODE: 'request_bearer',
     MCP_VIEWS_OPENAPI_PATH: 'building-operation.json',
-    MCP_VIEWS_MOBILE_OPENAPI_PATH: 'mobile.json',
-    MCP_VIEWS_MOBILE_APP_CHECK_TOKEN: appCheck,
   };
   const agentEnv = { ...env, B2C_CLIENT_KEYCLOAK_TOKEN: bearerA };
   const config = mcpCatalogAgentServerConfigFromEnv(env);
   assert.equal(config.port, 3337);
+  assert.deepEqual(config.sources.map(source => source.id), ['bff-building-operation']);
   const server = new CapabilityViewsServer({ ...config, port: 0 });
   await server.start();
   let catalog: Awaited<ReturnType<typeof connectMcpCatalog>> | undefined;
@@ -340,22 +289,21 @@ test('Catálogo vem do tools/list real: 138 nomes únicos, descrição integral 
     const activeCatalog = await connectMcpCatalog([{ name: 'bff', url: new URL('/mcp/gruvi/bff', server.url).href, tokenEnv: 'B2C_CLIENT_KEYCLOAK_TOKEN' }], agentEnv);
     catalog = activeCatalog;
     const definitions = activeCatalog.list();
-    assert.equal(definitions.length, 138);
-    assert.equal(new Set(definitions.map(tool => tool.name)).size, 138);
+    assert.equal(definitions.length, 31);
+    assert.equal(new Set(definitions.map(tool => tool.name)).size, definitions.length);
+    assert.ok(definitions.every(tool => tool.name.startsWith('gruvi.bff.building-operation.')));
+    assert.ok(!definitions.some(tool => tool.name.startsWith('gruvi.bff.mobile.')));
+    assert.ok(server.viewPaths.includes('/mcp/gruvi/bff/building-operation'));
+    assert.ok(!server.viewPaths.includes('/mcp/gruvi/bff/mobile'));
     assert.ok(definitions.every(tool => /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)*$/.test(tool.name)));
-    const duplicates = definitions.filter(tool => tool.name.startsWith('gruvi.bff.mobile.get-parameters-controller-handle-'));
-    assert.equal(duplicates.length, 2);
-    assert.ok(duplicates.every(tool => tool.name.length <= 128));
+    assert.ok(definitions.every(tool => tool.name.length <= 128));
+    for (const operation of ['get-company-by-document', 'fetch-unit-packages', 'get-package-delivery-code', 'fetch-visit-reasons', 'create-visit', 'confirm-document-upload', 'get-unit-fee-by-unit-id']) {
+      assert.ok(definitions.some(tool => tool.name === `gruvi.bff.building-operation.${operation}-controller-handle`), operation);
+    }
     for (const definition of definitions) {
       const original = server.registry?.capabilities.find(capability => capability.toolName === definition.name)?.definition;
       assert.equal(definition.description, original?.description);
     }
-    const light = activeCatalog.lightweight();
-    assert.deepEqual(Object.keys(light[0]!).sort(), ['description', 'name']);
-    const prompt = buildMcpCatalogSystemPrompt({ companyId: '5629', phone: '5511999999999' }, light);
-    assert.ok(prompt.includes('gruvi'));
-    assert.ok(!/"inputSchema"\s*:/.test(prompt));
-    assert.ok(!prompt.includes(JSON.stringify(definitions[0]!.inputSchema)));
     const known = activeCatalog.get(definitions[0]!.name);
     assert.equal(known?.definition.name, definitions[0]!.name);
     assert.equal(activeCatalog.get('gruvi.fake.unknown.operation'), undefined);
@@ -367,297 +315,181 @@ test('Catálogo vem do tools/list real: 138 nomes únicos, descrição integral 
   }
 });
 
-test('Responses envia apenas as duas tools fixas; inspect/call valida schemas e mantém tokens isolados', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'mcp-catalog-agent-flow-'));
-  const marker = 'fixture-payload-' + 'M'.repeat(32000);
-  let upstream: Awaited<ReturnType<typeof startFixtureUpstream>> | undefined;
-  let server: CapabilityViewsServer | undefined;
-  let agentA: Awaited<ReturnType<typeof createMcpCatalogAgent>> | undefined;
-  let agentB: Awaited<ReturnType<typeof createMcpCatalogAgent>> | undefined;
-  try {
-  const activeUpstream = await startFixtureUpstream(marker);
-  upstream = activeUpstream;
-  const openapiPath = await writeFixtureOpenApi(directory);
-  const activeServer = await startFixtureViews(openapiPath, activeUpstream.url);
-  server = activeServer;
-  const endpoint = new URL('/mcp/gruvi/bff/fixture', activeServer.url).href;
-  const requests: Array<Record<string, any>> = [];
-  const outputs = [
-    [functionCall('inspect-1', 'inspect_mcp_tool', { name: 'gruvi.bff.fixture.create-catalog-fixture-controller-handle' })],
-    [functionCall('call-1', 'call_mcp_tool', {
-      name: 'gruvi.bff.fixture.create-catalog-fixture-controller-handle',
-      arguments: { companyId: 'company-1', filter: { status: 'open', tags: ['tag-one'], settings: { enabled: true } } },
-    })],
-    [{ id: 'msg-final', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'O registro foi criado no fixture.', annotations: [] }] }],
-  ];
-  const fetchImpl: typeof fetch = async (_input, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, any>;
-    requests.push(body);
-    const output = outputs[requests.length - 1];
-    if (!output) throw new Error('O mock recebeu mais inferências que as três esperadas.');
-    return new Response(JSON.stringify(responseFor('flow-' + requests.length, output)), { status: 200, headers: { 'content-type': 'application/json' } });
+test('duas fontes em arquivo e URL preservam views, política, handler e validação', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-sources-'));
+  const upstream = await startFixtureUpstream('two-sources');
+  const fixturePath = await writeFixtureOpenApi(directory);
+  const spec = JSON.parse(await readFile(fixturePath, 'utf8'));
+  spec.paths['/excluded'] = { get: { operationId: 'Excluded', 'x-mcp': false, responses: { '200': { description: 'ok' } } } };
+  spec.paths['/filtered'] = { get: { operationId: 'Filtered', responses: { '200': { description: 'ok' } } } };
+  let downloads = 0;
+  let downloadAuthorization: string | undefined;
+  const documents = createServer((request, response) => {
+    downloads++;
+    downloadAuthorization = request.headers.authorization;
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(spec));
+  });
+  documents.listen(0, '127.0.0.1');
+  await once(documents, 'listening');
+  const address = documents.address();
+  assert.ok(address && typeof address !== 'string');
+  const config = mcpCatalogAgentServerConfigFromEnv({ UPSTREAM_BASE_URL: upstream.url });
+  const fixture = {
+    id: 'fixture-source', hierarchy: { domain: 'other', service: 'api', module: 'fixture' },
+    document: { url: `http://127.0.0.1:${address.port}/spec?token=secret-query` }, upstreamBaseUrl: upstream.url,
+    headerEnv: { 'x-app-check-token': 'MCP_APP_CHECK_TOKEN' },
+    publish: ({ path }: { path: string }) => path !== '/filtered',
+    handlers: { 'POST /items/{companyId}': (async ({ execute }) => execute({ 'x-prepared': 'handler-value' })) satisfies OperationHandler },
   };
-  const envA = { B2C_CLIENT_KEYCLOAK_TOKEN: bearerA, MCP_APP_CHECK_TOKEN: appCheck, LLM_LUNA_GATEWAY_TOKEN: llmKey, CONCIERGE_COMPANY_ID: 'company-1' };
-  const envB = { ...envA, B2C_CLIENT_KEYCLOAK_TOKEN: bearerB };
-  let currentTokenA = bearerA;
-  const activeAgentA = await createMcpCatalogAgent({
-    servers: [{ name: 'fixture', url: endpoint, tokenEnv: 'B2C_CLIENT_KEYCLOAK_TOKEN' }],
-    getBearerToken: () => currentTokenA,
-    env: envA,
-    sessionPath: join(directory, 'session-a.json'),
-    fetch: fetchImpl,
-  });
-  agentA = activeAgentA;
-  const activeAgentB = await createMcpCatalogAgent({
-    servers: [{ name: 'fixture', url: endpoint, tokenEnv: 'B2C_CLIENT_KEYCLOAK_TOKEN' }],
-    env: envB,
-    sessionPath: join(directory, 'session-b.json'),
-    fetch: fetchImpl,
-  });
-  agentB = activeAgentB;
-    assert.equal(activeAgentA.catalog.list().length, 1);
-    assert.deepEqual(activeAgentA.tools.map(tool => tool.name), ['inspect_mcp_tool', 'call_mcp_tool']);
-    const definition = activeAgentA.catalog.list()[0]!;
-    assert.equal(definition.description, 'Cria um registro no fixture usando o schema íntegro.');
-    const schema = definition.inputSchema as { properties: Record<string, unknown>; required: string[] };
-    assert.ok(schema.required.includes('companyId'));
-    assert.ok(Object.hasOwn(schema.properties, 'filter'));
-    const callTool = activeAgentA.tools.find(tool => tool.name === 'call_mcp_tool')!;
-    const invalid = await callTool.invoke({ name: definition.name, arguments: { companyId: 'company-1', filter: { status: 'pending', tags: ['NOT_TAG'], settings: { enabled: true }, unexpected: 1 } } });
-    assert.match(typeof invalid === 'string' ? invalid : JSON.stringify(invalid), /ARGUMENT_VALIDATION_FAILED/);
-    const invented = await callTool.invoke({ name: 'fake.operation', arguments: { companyId: 'company-1', filter: { status: 'open', tags: [], settings: { enabled: true } } } });
-    assert.match(typeof invented === 'string' ? invented : JSON.stringify(invented), /TOOL_NOT_FOUND/);
-    assert.equal(activeUpstream.requests.length, 0);
-
-    const result = await activeAgentA.invoke('Crie o registro aberto com a tag indicada.');
-    assert.equal(result.messages.at(-1)?.text, 'O registro foi criado no fixture.');
-    assert.equal(requests.length, 3);
-    for (const request of requests) {
-      assert.equal(request.tools.filter((definition: { type: string }) => definition.type === 'function').length, 2);
-      assert.deepEqual(request.tools.map((definition: { name: string }) => definition.name).sort(), ['call_mcp_tool', 'inspect_mcp_tool']);
-      assert.ok(request.tools.every((definition: { strict?: boolean }) => definition.strict === false));
-      const callDefinition = request.tools.find((definition: { name: string }) => definition.name === 'call_mcp_tool');
-      assert.equal(callDefinition.parameters.properties.arguments.additionalProperties, true);
-    }
-    assert.ok(!JSON.stringify(requests[0]!.input).includes(JSON.stringify(definition.inputSchema)));
-    assert.ok(JSON.stringify(requests[1]!.input).includes('inputSchema'));
-    const inspectMessage = result.messages.find(message => ToolMessage.isInstance(message) && message.name === 'inspect_mcp_tool');
-    const callMessage = result.messages.find(message => ToolMessage.isInstance(message) && message.name === 'call_mcp_tool');
-    assert.ok(inspectMessage && ToolMessage.isInstance(inspectMessage));
-    assert.ok(callMessage && ToolMessage.isInstance(callMessage));
-    assert.equal((inspectMessage.artifact as any).tool.description, definition.description);
-    assert.deepEqual(Object.keys((inspectMessage.artifact as any).tool.metadata).sort(), ['hierarchy', 'operationId', 'source']);
-    assert.ok(!('path' in (inspectMessage.artifact as any).tool.metadata));
-    assert.ok(callMessage.artifact && typeof callMessage.artifact === 'object' && 'content' in callMessage.artifact);
-    assert.equal(activeUpstream.requests.length, 1);
-    assert.deepEqual(activeUpstream.requests.map(request => request.authorization).sort(), ['Bearer ' + bearerA]);
-    assert.ok(activeUpstream.requests.every(request => request.appCheck === appCheck));
-    assert.deepEqual(activeUpstream.requests[0]?.body, { filter: { status: 'open', tags: ['tag-one'], settings: { enabled: true } } });
-    assert.equal(activeUpstream.requests[0]?.url, '/items/company-1');
-
-    const validArgs = { companyId: 'company-2', filter: { status: 'closed', tags: ['tag-two'], settings: { enabled: false } } };
-    currentTokenA = bearerB;
-    const sameConnectionBCall = await activeAgentA.tools.find(tool => tool.name === 'call_mcp_tool')!.invoke({ name: definition.name, arguments: validArgs });
-    assert.ok(sameConnectionBCall);
-    assert.deepEqual(activeUpstream.requests.map(request => request.authorization).sort(), ['Bearer ' + bearerA, 'Bearer ' + bearerB].sort());
-    const agentBCall = await activeAgentB.tools.find(tool => tool.name === 'call_mcp_tool')!.invoke({ name: definition.name, arguments: validArgs });
-    assert.ok(agentBCall);
-    assert.deepEqual(activeUpstream.requests.map(request => request.authorization).sort(), ['Bearer ' + bearerA, 'Bearer ' + bearerB, 'Bearer ' + bearerB].sort());
-    assert.ok(activeUpstream.requests.every(request => request.appCheck === appCheck));
-
-    const session = JSON.parse(await readFile(activeAgentA.recorder.path, 'utf8')) as any;
-    assert.equal(session.snapshot.tools.length, 1);
-    assert.equal(session.snapshot.lightweightCatalog.length, 1);
-    assert.equal(session.totals.inferences, 3);
-    assert.equal(session.totals.responsesWithUsage, 3);
-    assert.equal(session.totals.cachedInputTokens, 9);
-    assert.equal(session.totals.cacheWriteTokens, 6);
-    assert.equal(session.totals.reasoningTokens, 3);
-    assert.equal(session.costEstimate.status, 'complete');
-    assert.ok(Math.abs(session.costEstimate.estimatedAmountUsd - 0.00001074) < 1e-12);
-    assert.ok(session.events.some((event: any) => event.type === 'call_mcp_tool' && JSON.stringify(event.data).includes(marker)));
-    assert.ok(!JSON.stringify(session).includes(bearerA));
-    assert.ok(!JSON.stringify(session).includes(bearerB));
-    assert.ok(!JSON.stringify(session).includes(appCheck));
-    assert.ok(!JSON.stringify(session).includes(llmKey));
-    assert.ok(JSON.stringify(session).includes('cache_write_tokens'));
+  const server = new CapabilityViewsServer({ ...config, sources: [...config.sources, fixture], resolvedSourceHeaders: { 'fixture-source': { 'x-app-check-token': appCheck } }, port: 0 });
+  const clients: Array<Awaited<ReturnType<typeof connectMcpCatalog>>> = [];
+  try {
+    await server.start();
+    const connect = async (view: string) => {
+      const client = await connectMcpCatalog([{ name: 'view', url: new URL(view, server.url).href }], {}, { getBearerToken: () => bearerA });
+      clients.push(client);
+      return client;
+    };
+    const all = await connect('/mcp');
+    const bo = await connect('/mcp/gruvi/bff');
+    const other = await connect('/mcp/other/api/fixture');
+    assert.equal(downloads, 1);
+    assert.equal(downloadAuthorization, undefined);
+    assert.equal(all.list().length, 32);
+    assert.equal(bo.list().length, 31);
+    assert.equal(other.list().length, 1);
+    assert.equal(server.registry?.excludedBySource['fixture-source'], 2);
+    const tool = other.list()[0]!;
+    assert.ok(tool.name.startsWith('other.api.fixture.'));
+    assert.ok(tool.annotations && !tool.annotations.readOnlyHint);
+    const args = { companyId: 'company-1', filter: { status: 'open', tags: ['tag-one'], settings: { enabled: true } } };
+    const invalid = await other.get(tool.name)!.client.callTool({ name: tool.name, arguments: { ...args, filter: { ...args.filter, status: 'invalid', extra: 1 } } });
+    assert.equal(invalid.isError, true);
+    assert.equal(upstream.requests.length, 0);
+    const result = await other.get(tool.name)!.client.callTool({ name: tool.name, arguments: args });
+    assert.notEqual(result.isError, true);
+    assert.equal(upstream.requests[0]?.prepared, 'handler-value');
+    assert.equal(upstream.requests[0]?.authorization, 'Bearer ' + bearerA);
+    const forbidden = await bo.get(bo.list()[0]!.name)!.client.callTool({ name: tool.name, arguments: args }).catch(() => undefined);
+    assert.ok(!forbidden || forbidden.isError);
+    assert.equal(upstream.requests.length, 1);
+    assert.equal(downloads, 1);
+    const fileServer = new CapabilityViewsServer({ ...config, sources: [...config.sources, { ...fixture, document: { file: fixturePath } }], resolvedSourceHeaders: { 'fixture-source': { 'x-app-check-token': appCheck } }, port: 0 });
+    try {
+      await fileServer.start();
+      const fileClient = await connectMcpCatalog([{ name: 'file', url: new URL('/mcp/other/api/fixture', fileServer.url).href }], {}, { getBearerToken: () => bearerA });
+      try {
+        const fileTool = fileClient.list()[0]!;
+        assert.equal(fileClient.list().length, 1);
+        const fileResult = await fileClient.get(fileTool.name)!.client.callTool({ name: fileTool.name, arguments: args });
+        assert.notEqual(fileResult.isError, true);
+        assert.equal(upstream.requests[1]?.prepared, 'handler-value');
+      } finally { await fileClient.close(); }
+    } finally { await fileServer.close(); }
   } finally {
-    await agentA?.close('failed').catch(() => undefined);
-    await agentB?.close('failed').catch(() => undefined);
-    await server?.close();
-    await upstream?.close();
+    await Promise.all(clients.map(client => client.close()));
+    await server.close();
+    documents.closeAllConnections();
+    await new Promise<void>(resolve => documents.close(() => resolve()));
+    await upstream.close();
     await rm(directory, { recursive: true });
   }
 });
 
-test('AbortSignal de encerramento cancela uma requisição HTTP do modelo em andamento', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'mcp-catalog-abort-'));
-  let upstream: Awaited<ReturnType<typeof startFixtureUpstream>> | undefined;
+test('cancelamento da request MCP interrompe o HTTP da operação', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-abort-'));
+  let onStarted: () => void = () => undefined;
+  let onClosed: () => void = () => undefined;
+  const started = new Promise<void>(resolve => { onStarted = resolve; });
+  const closed = new Promise<void>(resolve => { onClosed = resolve; });
+  const upstream = createServer((request, response) => {
+    request.resume();
+    onStarted();
+    response.on('close', onClosed);
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const address = upstream.address();
+  assert.ok(address && typeof address !== 'string');
   let server: CapabilityViewsServer | undefined;
-  let agent: Awaited<ReturnType<typeof createMcpCatalogAgent>> | undefined;
-  const externalAbort = new AbortController();
+  let client: Awaited<ReturnType<typeof connectMcpCatalog>> | undefined;
   try {
-    upstream = await startFixtureUpstream('unused');
-    const openapiPath = await writeFixtureOpenApi(directory);
-    server = await startFixtureViews(openapiPath, upstream.url);
-    const endpoint = new URL('/mcp/gruvi/bff/fixture', server.url).href;
-    let signalSeen: AbortSignal | undefined;
-    let markStarted: () => void = () => undefined;
-    const started = new Promise<void>(resolve => { markStarted = resolve; });
-    const slowFetch: typeof fetch = async (input, init) => {
-      signalSeen = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-      markStarted();
-      return new Promise<Response>((_resolve, reject) => {
-        const abort = () => {
-          const error = new Error('mock request aborted');
-          error.name = 'AbortError';
-          reject(error);
-        };
-        if (signalSeen?.aborted) abort();
-        else signalSeen?.addEventListener('abort', abort, { once: true });
-      });
-    };
-    const runtime = await createMcpCatalogAgent({
-      servers: [{ name: 'fixture', url: endpoint, tokenEnv: 'B2C_CLIENT_KEYCLOAK_TOKEN' }],
-      env: { B2C_CLIENT_KEYCLOAK_TOKEN: bearerA, MCP_APP_CHECK_TOKEN: appCheck, LLM_LUNA_GATEWAY_TOKEN: llmKey, CONCIERGE_COMPANY_ID: 'company-1' },
-      sessionPath: join(directory, 'session.json'),
-      fetch: slowFetch,
-    });
-    agent = runtime;
-    const invocation = runtime.invoke('Aguarde a resposta do serviço.', externalAbort.signal);
-    const settledInvocation = invocation.then(
-      () => ({ status: 'resolved' as const }),
-      error => ({ status: 'rejected' as const, error }),
-    );
-    await withTimeout(started, 'A chamada HTTP não iniciou.');
-    await withTimeout(runtime.close('failed'), 'O encerramento não cancelou a chamada HTTP.');
-    const outcome = await settledInvocation;
-    assert.equal(outcome.status, 'rejected');
-    assert.ok(signalSeen);
-    assert.equal(signalSeen.aborted, true);
-    const session = JSON.parse(await readFile(runtime.recorder.path, 'utf8')) as any;
-    assert.ok(session.events.some((event: any) => event.type === 'llm_http_error'));
+    server = await startFixtureViews(await writeFixtureOpenApi(directory), `http://127.0.0.1:${address.port}`);
+    client = await connectMcpCatalog([{ name: 'fixture', url: new URL('/mcp/gruvi/bff/fixture', server.url).href }], {}, { getBearerToken: () => bearerA });
+    const tool = client.list()[0]!;
+    const call = httpRequest(new URL('/mcp/gruvi/bff/fixture', server.url), { method: 'POST', headers: { authorization: 'Bearer ' + bearerA, 'content-type': 'application/json', accept: 'application/json, text/event-stream' } });
+    call.on('error', () => undefined);
+    call.end(JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'tools/call', params: { name: tool.name, arguments: { companyId: 'company-1', filter: { status: 'open', tags: ['tag-one'], settings: { enabled: true } } } } }));
+    await Promise.race([started, new Promise((_, reject) => setTimeout(() => reject(new Error('upstream não iniciou')), 3000))]);
+    call.destroy();
+    await Promise.race([closed, new Promise((_, reject) => setTimeout(() => reject(new Error('upstream não cancelado')), 3000))]);
   } finally {
-    externalAbort.abort();
-    await agent?.close('failed').catch(() => undefined);
+    await client?.close();
     await server?.close();
-    await upstream?.close();
+    upstream.closeAllConnections();
+    await new Promise<void>(resolve => upstream.close(() => resolve()));
     await rm(directory, { recursive: true });
   }
 });
 
-test('Session preserva schemas e campos de negócio semelhantes a credenciais e redige chaves de credencial exatas', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'mcp-catalog-session-redaction-'));
-  const path = join(directory, 'session.json');
+test('startup rejeita URL indisponível sem revelar segredo e handler sem operação', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-source-error-'));
   try {
-    const recorder = await SessionRecorder.start({ path, model: 'fixture-model' });
-    const schema = {
-      name: 'gruvi.bff.visits.get-authorizations',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          authorizations: { type: 'array', items: { $ref: '#/$defs/AuthorizationDTO' } },
-          AuthorizationDTO: { $ref: '#/$defs/AuthorizationDTO' },
-          authorizationCode: { type: 'string' },
-          GetAuthorizationDTO: { $ref: '#/$defs/GetAuthorizationDTO' },
-          FetchAuthorizationBlockDTO: { $ref: '#/$defs/FetchAuthorizationBlockDTO' },
-          FetchAuthorizationUnityDTO: { $ref: '#/$defs/FetchAuthorizationUnityDTO' },
-          FetchAuthorizationCondominiumDTO: { $ref: '#/$defs/FetchAuthorizationCondominiumDTO' },
-          FetchAuthorizationVehicleDTO: { $ref: '#/$defs/FetchAuthorizationVehicleDTO' },
-        },
-        $defs: {
-          AuthorizationDTO: { type: 'object', properties: { authorizationCode: { type: 'string' } } },
-          GetAuthorizationDTO: { type: 'object', properties: { authorizationCode: { type: 'string' } } },
-          FetchAuthorizationBlockDTO: { type: 'object', properties: { authorizationCode: { type: 'string' } } },
-          FetchAuthorizationUnityDTO: { type: 'object', properties: { authorizationCode: { type: 'string' } } },
-          FetchAuthorizationCondominiumDTO: { type: 'object', properties: { authorizationCode: { type: 'string' } } },
-          FetchAuthorizationVehicleDTO: { type: 'object', properties: { authorizationCode: { type: 'string' } } },
-        },
-      },
-    };
-    await recorder.setSnapshot([schema], [{ name: schema.name, description: 'Busca autorizações' }]);
-    await recorder.record('credential_fields', {
-      authorization: 'credential-authorization',
-      proxyAuthorization: 'credential-proxy-authorization',
-      cookie: 'credential-cookie',
-      setCookie: 'credential-set-cookie',
-      apiKey: 'credential-api-key',
-      xApiKey: 'credential-x-api-key',
-      accessToken: 'credential-access-token',
-      refreshToken: 'credential-refresh-token',
-      idToken: 'credential-id-token',
-      token: 'credential-token',
-      clientSecret: 'credential-client-secret',
-      password: 'credential-password',
-      xAppCheckToken: 'credential-x-app-check-token',
-      appCheckToken: 'credential-app-check-token',
-      b2cClientKeycloakToken: 'credential-b2c-token',
-      authorizations: ['view', 'approve'],
-      AuthorizationDTO: { authorizationCode: 'business-authorization-code' },
-      authorizationCode: 'business-authorization-code-2',
-    });
-    await recorder.finish('completed');
-
-    const saved = JSON.parse(await readFile(path, 'utf8')) as any;
-    assert.deepEqual(saved.snapshot.tools, [schema]);
-    assert.deepEqual(saved.events[1].data, {
-      authorization: '[REDACTED]',
-      proxyAuthorization: '[REDACTED]',
-      cookie: '[REDACTED]',
-      setCookie: '[REDACTED]',
-      apiKey: '[REDACTED]',
-      xApiKey: '[REDACTED]',
-      accessToken: '[REDACTED]',
-      refreshToken: '[REDACTED]',
-      idToken: '[REDACTED]',
-      token: '[REDACTED]',
-      clientSecret: '[REDACTED]',
-      password: '[REDACTED]',
-      xAppCheckToken: '[REDACTED]',
-      appCheckToken: '[REDACTED]',
-      b2cClientKeycloakToken: '[REDACTED]',
-      authorizations: ['view', 'approve'],
-      AuthorizationDTO: { authorizationCode: 'business-authorization-code' },
-      authorizationCode: 'business-authorization-code-2',
-    });
+    const fixturePath = await writeFixtureOpenApi(directory);
+    const base = { id: 'fixture-source', hierarchy: { domain: 'other' }, upstreamBaseUrl: 'http://127.0.0.1:1' };
+    const badUrl = new CapabilityViewsServer({ sources: [{ ...base, document: { url: 'http://127.0.0.1:1/spec?token=private-value' } }], requestTokenVerifier: accessTokenVerifier(), port: 0 });
+    await assert.rejects(badUrl.start(), error => error instanceof Error && /fixture-source.*URL/.test(error.message) && !error.message.includes('private-value'));
+    const badHandler = new CapabilityViewsServer({ sources: [{ ...base, document: { file: fixturePath }, handlers: { 'GET /missing': async ({ execute }) => execute() } }], requestTokenVerifier: accessTokenVerifier(), port: 0 });
+    await assert.rejects(badHandler.start(), /Handler para operação inválida.*GET \/missing/);
   } finally {
     await rm(directory, { recursive: true });
   }
 });
 
-test('Session JSON reseta no novo runtime e serializa eventos concorrentes sem truncar payloads', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'mcp-catalog-session-'));
-  const path = join(directory, 'session.json');
+test('aliases de argumentos mantêm o nome OpenAPI no upstream', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-alias-'));
+  const upstream = await startFixtureUpstream('alias');
+  let server: CapabilityViewsServer | undefined;
+  let client: Awaited<ReturnType<typeof connectMcpCatalog>> | undefined;
   try {
-    await writeFile(path, JSON.stringify({ previous: true }));
-    const first = await SessionRecorder.start({ path, model: 'fixture-model', secrets: ['known-secret'] });
-    const shared = { value: 'preservado' };
-    const marker = 'large-' + 'L'.repeat(40000);
-    await Promise.all(Array.from({ length: 12 }, (_, index) => first.record('parallel_event', { index, marker, left: shared, right: shared })));
-    await first.record('redaction_event', { embedded: JSON.stringify({ access_token: 'unknown-secret', xAppCheckToken: 'app-secret' }), usage: { input_tokens: 11, cached_tokens: 4 } });
-    const fetched = await first.createFetch(async () => new Response(JSON.stringify({ usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 30, cache_write_tokens: 40 }, output_tokens_details: { reasoning_tokens: 5 } }, content: 'response intact' }), { status: 200 }))(new Request('http://mock.invalid', { method: 'POST', body: JSON.stringify({ marker, apiKey: 'known-secret' }) }));
-    assert.equal((await fetched.json() as any).content, 'response intact');
-    await first.finish('completed');
-    const saved = JSON.parse(await readFile(path, 'utf8')) as any;
-    assert.equal(saved.events.length, 15);
-    assert.deepEqual(saved.events.map((event: any) => event.sequence), Array.from({ length: 15 }, (_, index) => index + 1));
-    assert.ok(saved.events.filter((event: any) => event.type === 'parallel_event').every((event: any) => JSON.stringify(event).includes(marker)));
-    assert.deepEqual(saved.events[0].data.left, saved.events[0].data.right);
-    assert.equal(saved.totals.inputTokens, 100);
-    assert.equal(saved.totals.cachedInputTokens, 30);
-    assert.equal(saved.totals.cacheWriteTokens, 40);
-    assert.equal(saved.totals.reasoningTokens, 5);
-    assert.equal(saved.totals.responsesWithUsage, 1);
-    assert.equal(saved.costEstimate.status, 'complete');
-    assert.ok(Math.abs(saved.costEstimate.estimatedAmountUsd - 0.0000183) < 1e-12);
-    assert.ok(!JSON.stringify(saved).includes('known-secret'));
-    assert.ok(!JSON.stringify(saved).includes('unknown-secret'));
-    assert.ok(!JSON.stringify(saved).includes('app-secret'));
-    const second = await SessionRecorder.start({ path, model: 'fixture-model' });
-    assert.notEqual(second.sessionId, first.sessionId);
-    assert.equal(JSON.parse(await readFile(path, 'utf8')).events.length, 0);
-    await second.finish('completed');
+    const file = join(directory, 'alias.json');
+    await writeFile(file, JSON.stringify({ openapi: '3.0.3', info: { title: 'Alias', version: '1' }, paths: { '/search': { get: { operationId: 'Search', parameters: [{ name: 'filter[name]', in: 'query', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'ok' } } } } } }));
+    server = new CapabilityViewsServer({ sources: [{ id: 'alias', hierarchy: { domain: 'test' }, document: { file }, upstreamBaseUrl: upstream.url }], requestTokenVerifier: accessTokenVerifier(), port: 0 });
+    await server.start();
+    client = await connectMcpCatalog([{ name: 'alias', url: server.url }], {}, { getBearerToken: () => bearerA });
+    const tool = client.list()[0]!;
+    const properties = (tool.inputSchema as { properties: Record<string, unknown> }).properties;
+    assert.ok(Object.hasOwn(properties, 'filter_name'));
+    const missing = await client.get(tool.name)!.client.callTool({ name: tool.name, arguments: {} });
+    assert.equal(missing.isError, true);
+    assert.equal(upstream.requests.length, 0);
+    const result = await client.get(tool.name)!.client.callTool({ name: tool.name, arguments: { filter_name: 'valor' } });
+    assert.notEqual(result.isError, true);
+    assert.equal(new URL(upstream.requests[0]!.url, upstream.url).searchParams.get('filter[name]'), 'valor');
   } finally {
+    await client?.close();
+    await server?.close();
+    await upstream.close();
     await rm(directory, { recursive: true });
+  }
+});
+
+test('download da OpenAPI respeita timeout e limite de tamanho', async () => {
+  const documents = createServer((request, response) => {
+    if (request.url === '/large') response.writeHead(200, { 'content-length': '1000' }).end('x'.repeat(1000));
+  });
+  documents.listen(0, '127.0.0.1');
+  await once(documents, 'listening');
+  const address = documents.address();
+  assert.ok(address && typeof address !== 'string');
+  try {
+    for (const path of ['/large', '/slow']) {
+      const source = { id: 'limited', hierarchy: { domain: 'test' }, document: { url: `http://127.0.0.1:${address.port}${path}` }, upstreamBaseUrl: 'http://127.0.0.1:1' };
+      const server = new CapabilityViewsServer({ sources: [source], requestTokenVerifier: accessTokenVerifier(), httpMaxResponseBytes: 100, httpTimeoutMs: 100, port: 0 });
+      await assert.rejects(server.start(), /OpenAPI da source limited \(URL\)/);
+    }
+  } finally {
+    documents.closeAllConnections();
+    await new Promise<void>(resolve => documents.close(() => resolve()));
   }
 });

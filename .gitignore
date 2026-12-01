@@ -7,6 +7,9 @@ okf/**/__pycache__/
 okf/**/var/
 bateria/**/__pycache__/
 okf/agentes/**/.*.novo/
+seeds/catalogo/**/.rag/
+seeds/catalogo/**/__pycache__/
+seeds/catalogo/agentes/**/.*.novo/
 bateria/rodar.log
 mcp/.env
 mcp/node_modules/

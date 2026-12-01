@@ -11,7 +11,7 @@ Suba o servidor numa porta sua (não 8090/8099) com um Postgres local:
 ```sh
 DATABASE_URL="postgres://concierge:concierge@127.0.0.1:<sua-porta>/concierge?sslmode=disable" \
 AMBIENTE=dev AUTH_MODE=dev AUTH_DEV_USUARIO=admin-superlogica PEDIDOS=off \
-./okf-admin -root ./okf -addr 127.0.0.1:18092 -env /dev/null
+./okf-admin -root ./seeds/catalogo -addr 127.0.0.1:18092 -env /dev/null
 ```
 
 E rode um script (de dentro desta pasta; `host.docker.internal` alcança o host a partir do

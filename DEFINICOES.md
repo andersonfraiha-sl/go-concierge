@@ -37,7 +37,7 @@ execução** e o agente só declara o que precisa.
 |---|---|
 | `agent.yaml`: nome, tipo, descrição, modelo, `recursos:` (nomes que declara usar) | **tools**: recursos `api`, `database`, `agent` da account |
 | `persona.md`: traços e tom de quem fala com o morador; **só no orquestrador de primeiro nível** (o concierge). Subagentes produzem resultados, não falam com o morador: não têm persona nem a herdam; a voz é aplicada pelo orquestrador na entrega | **conteúdos e memórias**: recursos `knowledge` e `memory`, consultados, nunca copiados |
-| `caso.yaml`: caso de uso determinístico (passos do catálogo); **única porta de escrita** | a lista vem de `GET /v1/accounts/{account}/resources` ou do instantâneo `okf/nexus/<account>.yaml` |
+| `caso.yaml`: caso de uso determinístico (passos do catálogo); **única porta de escrita** | a lista vem de `GET /v1/accounts/{account}/resources` ou do instantâneo `seeds/catalogo/nexus/<account>.yaml` |
 | `rules/`, `workflows/`, `routers/`, `knowledge/` (OKF), `assets/`, `evals/`, `agentes/` | o harness cruza a declaração do agente, o que a account oferece e o que a identidade do morador pode (privado só autenticado; escrita só pelo caso; bloqueios do condomínio) |
 
 Saíram da pasta e da interface: `skills/`, `schemas/`, `mcps/`, `bash/`, `scripts/`,
@@ -49,7 +49,7 @@ ficha. O texto abaixo descreve a anatomia como ficou.
 - Todo agente e subagente do concierge é uma **pasta** ("formato pastinha"), no mesmo
   desenho do AgentAsFolder do harness Python `adam` (`../adam`, o "projeto Python"), com
   o **conhecimento OKF** dentro dela. Nada de agente em código Go.
-- **Anatomia da pasta** (`okf/agentes/<nome>/`): na raiz `agent.yaml` (nome, tipo
+- **Anatomia da pasta** (`seeds/catalogo/agentes/<nome>/`): na raiz `agent.yaml` (nome, tipo
   `orquestrador | operador`, descricao, modelo, `recursos`), `persona.md` e `caso.yaml`;
   caixinhas `rules/` (output.md = contrato de saída; o resto é política), `workflows/`
   (principal.md + procedimentos), `routers/` (rotas.md + desambiguacao.md),
@@ -72,11 +72,11 @@ ficha. O texto abaixo descreve a anatomia como ficou.
   filhos, o mais próximo vence; persona, rules, workflows, routers, evals e caso não
   descem) e **fronteira** (um agente só referencia a própria pasta ou um ancestral;
   irmão, sobrinho e fora da árvore são proibidos).
-- O código Go tem o **interpretador** (pacote `internal/okf`: carga, herança, fronteira,
+- O código Go tem o **interpretador** (pacote `internal/core/catalogo/arquivos`: carga, herança, fronteira,
   vínculos, conhecimento, projeção, rotas, escrita, catálogo) e a **interface de
   cadastro** (seção 7). O harness Eino receberá a **projeção** da pasta como instrução
   do agente e as caixinhas de capacidade como tools.
-- Agentes já cadastrados em `okf/`: **concierge** (orquestrador) com os subagentes
+- Agentes já cadastrados em `seeds/catalogo/`: **concierge** (orquestrador) com os subagentes
   **observador-sessao** (1.6), **regimento** e **faq**.
 
 ### 1.3 Canal: emulação do ATENDE (contrato real recebido em 2026-10-17)
@@ -91,8 +91,8 @@ do **Gruvi**: `POST GRUVI_TOKEN_URL` com `Authorization: Basic <client>` e
 com o Bearer → condomínio e unidades (`id_fastpass`, bloco, morador). O telefone do
 contato do evento é o que vai no filtro.
 
-**Implementado:** `internal/gruvi` (token com cache + identidade por telefone),
-`internal/atende` (evento, sessão por protocolo com histórico, serviço que identifica,
+**Implementado:** `internal/core/clientes/gruvi` (token com cache + identidade por telefone),
+`internal/harness/atendimento` (evento, sessão por protocolo com histórico, serviço que identifica,
 roda o agente de primeiro nível pelo harness e responde pelo `Sender`), webhook
 `POST /webhook/atende` (202 e processamento em segundo plano; `ATENDE_WEBHOOK_TOKEN`
 opcional) e o **Console** (`/console`): o emulador forja o evento exatamente nesse
@@ -153,10 +153,10 @@ mapeamento, como um banco com RLS:
 Em tempo de execução, o condomínio da conversa é resolvido pela company do Gruvi, pelo
 tenant do ATENDE ou pela account; os casos desabilitados somem do roteador do concierge;
 o payload de R é **remontado na chamada** (preenche os params que o agente não passou)
-e entra no prompt como "Contexto do condomínio". Implementado em `internal/admin`
+e entra no prompt como "Contexto do condomínio". Implementado em `internal/harness/configuracao`
 (Postgres, tabelas administradoras, condominios, habilitacoes, payloads e orientacoes; o
 turno lê de um cache em processo que cada escrita do Admin atualiza), `harness.Config{Casos, Payloads}`,
-`internal/atende` e a tela Admin (`/`), com Backdoor em `/backdoor`. **A administradora
+`internal/harness/atendimento` e a tela Admin (`/`), com Backdoor em `/backdoor`. **A administradora
 não vê recursos do Nexus** (técnico demais): o payload por condomínio fica no Backdoor,
 em `/backdoor/payloads`; o Admin tem só Condomínios e a matriz de casos de uso.
 
@@ -172,10 +172,9 @@ exige antes mover os condomínios dela.
 **Transbordo ao atendente humano (2026-10-17).** Qualquer agente da família pode chamar a
 tool `transferir_atendente(motivo)`; o canal marca a sessão como transbordada, registra
 o pedido na caixa de saída (no ATENDE real vira a chamada que tira o protocolo do bot) e
-o concierge cala: as mensagens do morador ficam para o humano, que no Atendente assume,
-responde pelo mesmo canal e devolve ao concierge (o histórico guarda o que o humano
-disse). O atendente também pode assumir sem o concierge pedir. API:
-`POST /api/atende/transbordo {acao: assumir | responder | devolver}`.
+o concierge cala. O Console emula mensagens do atendente pelo webhook do ATENDE, que
+registra a intervenção e seu conteúdo no histórico. O contrato do evento de devolução
+ao robô ainda precisa ser confirmado com o provider.
 
 **Escrita pelo subagente do caso, depois do sim (2026-10-17).** Enquanto não existe o
 executor determinístico do `caso.yaml`, a escrita roda pelo próprio subagente do caso
@@ -213,7 +212,7 @@ conhecimento por condomínio (pasta de overlay no carregador OKF).
 `rules/politicas.md` e `evals/`: listar-unidades, reserva-area-comum,
 atualizacao-cadastral, agendar-mudanca, comunicar-obra, encomendas (Gruvi) e
 codigo-retirada (Gruvi), além de faq, regimento e liberacao-visitante. As rotas estão em
-`concierge/routers/rotas.md`; o instantâneo `okf/nexus/cond-001.yaml` ganhou as
+`concierge/routers/rotas.md`; o instantâneo `seeds/catalogo/nexus/cond-001.yaml` ganhou as
 descrições semânticas de `catalog/resources.yaml` e os recursos do BFF Gruvi
 (`visitantes.motivos`, `encomendas.listar`, `encomendas.codigo`). O executor dos passos
 do `caso.yaml` no harness continua em aberto: hoje o subagente segue o workflow narrado.
@@ -334,13 +333,13 @@ Pacotes Go previstos (nomes provisórios):
 | `cmd/concierge` | API do canal (`/message`, `/health`), API do Admin, console de teste |
 | `cmd/atende-emulator` | Emulador do ATENDE (forma a definir pelas instruções futuras) |
 | `cmd/nexus-mock`, `cmd/nexus-gruvi` | Herdados: mock com personas e ponte Gruvi |
-| `internal/okf` | Parser, validação e carregador de agentes/subagentes OKF → agentes Eino |
+| `internal/core/catalogo/arquivos` | Parser, validação e carregador de agentes/subagentes OKF → agentes Eino |
 | `internal/harness` | Adaptador do Eino: modelo, registro de tools, execução do loop, usage/custo |
 | `internal/session` | Sessão, pendências, observador, encerramento, resumo |
 | `internal/orchestrator` | Intention Finder, roteamento, handoff humano |
 | `internal/usecase` | Interpretador dos passos do YAML (resource/choose/collect/form/confirm/compose) |
 | `internal/catalog`, `internal/forms`, `internal/policy`, `internal/persona`, `internal/knowledge` | Herdados do `sl-concierge` em conceito |
-| `internal/admin` | Administradoras, condomínios, usuários, permissões, habilitação de casos |
+| `internal/harness/configuracao` | Administradoras, condomínios, usuários, permissões, habilitação de casos |
 | `internal/nexus`, `internal/decider`, `internal/ledger`, `internal/audit`, `internal/media` | Herdados em conceito |
 | `internal/store` | Persistência (ver 4.6) |
 
@@ -418,7 +417,7 @@ formato de pasta do AgentAsFolder com o conhecimento tipado dentro (seção 1.2)
 - **Uso**: em toda conversa seguinte do telefone, a memória entra na instrução de toda
   a família como "Memória sobre o morador: use sem perguntar de novo". Um caso de uso
   que precise da unidade, por exemplo, não pergunta se a memória diz que há uma só.
-- **Onde**: `internal/memoria` (`Store` no Postgres, tabelas memoria_contatos e
+- **Onde**: `internal/harness/memoria` (`Store` no Postgres, tabelas memoria_contatos e
   memoria_fatos, com cache por contato no processo; trocável pelo recurso `memory` do
   Nexus), extração no harness,
   leitura/gravação no serviço do ATENDE, visualização e esquecimento no Console
@@ -426,8 +425,8 @@ formato de pasta do AgentAsFolder com o conhecimento tipado dentro (seção 1.2)
 
 ## 6. Estado e próximos passos
 
-Feito em 2026-10-16: módulo Go `go-concierge`, pacote `internal/okf` com testes, a
-interface `okf-admin` (seção 7) e o catálogo de exemplo em `okf/`. Falta: as instruções
+Feito em 2026-10-16: módulo Go `go-concierge`, pacote `internal/core/catalogo/arquivos` com testes, a
+interface `okf-admin` (seção 7) e o catálogo de exemplo em `seeds/catalogo/`. Falta: as instruções
 do emulador do ATENDE (1.3); depois, na ordem, o harness Eino (tools + projeção dos
 agentes OKF), a sessão com pendências, o catálogo de casos de uso YAML e o Admin da
 administradora (1.4), que passa a incluir esta interface como a seção "Skills".
@@ -437,7 +436,7 @@ administradora (1.4), que passa a incluir esta interface como a seção "Skills"
 A barra tem só **Admin** (o cadastro de skills abaixo) e **Console** (o emulador do
 ATENDE, seção 1.3).
 
-`cmd/okf-admin` serve `web/okf` (embutida) e fala com `internal/okf`. Rodar:
+`cmd/okf-admin` serve `web/okf` (embutida) e fala com `internal/core/catalogo/arquivos`. Rodar:
 `./build.sh` e `./bin/okf-admin.exe -root ./okf -addr 127.0.0.1:8090 -open`.
 
 - **Árvore de agentes** com arrastar e soltar: mover (Shift = clonar), soltar no título
@@ -446,7 +445,7 @@ ATENDE, seção 1.3).
 - **Recursos do Nexus** (lateral): a lista da account por classe (leitura, conhecimento,
   memória, agentes utilitários, escrita), com interruptor "este agente usa" que grava
   `agent.yaml → recursos`; escrita não tem interruptor (entra pelo `caso.yaml`). Fonte:
-  Nexus ao vivo (`NEXUS_BASE_URL`) ou instantâneo `okf/nexus/<account>.yaml`.
+  Nexus ao vivo (`NEXUS_BASE_URL`) ou instantâneo `seeds/catalogo/nexus/<account>.yaml`.
 - **Ficha do agente**: problemas (erro/aviso com solução), identidade (`agent.yaml`),
   **persona** (própria ou herdada, editável), **caso de uso** (passos em linha do tempo,
   com a escrita marcada), **recursos que usa** (declarados, com classe e estado),
@@ -464,7 +463,7 @@ ATENDE, seção 1.3).
 
 O catálogo de recursos do Nexus pode vir do servidor MCP oficial (entrega `mcp-catalog-agent`,
 em `mcp/`): cada tool `gruvi.bff.<módulo>.<operação>` é um recurso de classe `api`, privado;
-o harness executa por `tools/call` (`internal/mcp`). Autenticação com Keycloak: `request_bearer`
+o harness executa por `tools/call` (`internal/core/clientes/mcp`). Autenticação com Keycloak: `request_bearer`
 (token B2C repassado ao BFF) hoje; `client_credentials` quando o servidor aceitar token de
 serviço. Precedência das fontes: MCP, depois Nexus ao vivo, depois o instantâneo. Empacotado
 em `docker compose` (serviços `mcp` e `concierge`).
@@ -490,7 +489,7 @@ em `docker compose` (serviços `mcp` e `concierge`).
   `persons`), que dura 5 minutos, e o pinava na subida. Pedido do usuário: o fluxo SMS de
   dev do Spaces (`/auth/sms` com `validation=dev` → `session_id`; `/auth/token` com
   `grant_type=password`, `sms_code=999999`) para obter o token.
-- Decisão: `MCP_AUTH=b2c` no concierge (`internal/mcp/b2c.go`): obtém pelo SMS, renova pelo
+- Decisão: `MCP_AUTH=b2c` no concierge (`internal/core/clientes/mcp/b2c.go`): obtém pelo SMS, renova pelo
   `refresh_token` (60 dias) 45 s antes de vencer e grava o token corrente em `okf/var/b2c.token`.
   O servidor MCP ganhou `B2C_TOKEN_FILE` (uma função a mais, opt-in) e lê esse arquivo a cada
   verificação. Nenhum token colado em `.env`. A renovação é sob demanda (na próxima chamada
@@ -507,7 +506,7 @@ em `docker compose` (serviços `mcp` e `concierge`).
 - Decisões (confirmadas pelo usuário): execução **determinística pelos passos do caso.yaml**
   (não pelo subagente conversacional) e os Pedidos como **espinha dorsal** da orquestração
   (planning/react deixam de mandar; o roteador atende só o "restante").
-- Estado em código: `internal/pedidos` (modelo, contrato do caso.yaml, motor, extrator
+- Estado em código: `internal/harness/pedidos` (modelo, contrato do caso.yaml, motor, extrator
   Regras, resumo); extração por LLM em `harness/pedidos.go`; pipeline em
   `atende/pedidos.go`; guia Pedidos e formulário do atendente no Console.
 

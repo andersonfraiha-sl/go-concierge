@@ -1,0 +1,29 @@
+{
+  "nome": "Liberação de visitante só até 22h",
+  "evento": "antes_da_ferramenta",
+  "alvo": {
+	  "administradora": "adm-aurora"
+  },
+  "condicoes": [
+    {
+      "tipo": "ferramenta",
+      "nomes": [
+        "gruvi.bff.building-operation.create-visit-controller-handle"
+      ]
+    },
+    {
+      "tipo": "fora_do_horario",
+      "inicio": "06:00",
+      "fim": "22:00",
+      "fonte": {
+        "tipo": "agora"
+      }
+    }
+  ],
+  "decisao": {
+    "tipo": "bloquear",
+    "mensagem": "Liberações por aqui só das 6h às 22h."
+  },
+  "ativa": true,
+  "fuso": "America/Sao_Paulo"
+}
