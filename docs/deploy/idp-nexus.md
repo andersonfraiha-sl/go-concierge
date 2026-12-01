@@ -15,7 +15,7 @@ Como o go-concierge sobe na plataforma interna (IDP Nexus), no mesmo padrão do 
 
 | Caminho | O que é |
 |---|---|
-| `cmd/okf-admin` | `AUTH_MODE=proxy` e `ACESSO_ADMIN_INICIAL` (detalhes no README, tabela "Acesso e papéis") |
+| `apps/concierge/cmd/concierge` | `AUTH_MODE=proxy` e `ACESSO_ADMIN_INICIAL` (detalhes no README, tabela "Acesso e papéis") |
 | `.github/k8s/base/` | manifestos planos: app, ConfigMap, ExternalSecret, NetworkPolicy, Ingress e o proxy de autenticação |
 | `.github/workflows/` | `setup`, `deploy`, `rollback`, `deploy-branch` e `destroy`, com guarda `github.repository_owner == 'idp-nexusapps'` em todo job |
 | `.dockerignore` | `.github` e `docs` fora do contexto de build |
@@ -25,7 +25,7 @@ O `ci.yml` não mudou. Os manifestos ficam sem subpasta porque o `deploy.yml` co
 Diferenças em relação aos repositórios de referência:
 
 - O `workspaces-registry` tem um patch de overlay que aponta para um `Rule` do Oathkeeper central, com nome diferente do real, e por isso não pega nada fora de dev. Aqui o proxy é dedicado e não há `Rule`, então o patch saiu. O `report-manager` não tem patch por ambiente. As regras do proxy não fixam o host, então um host novo só exige patch no Ingress. O `deploy-branch.yml` faz esse patch para o preview.
-- Sem o passo de `pnpm-lock` e sem o build-arg do Sonatype: não há `package.json` na raiz e o `Dockerfile` não usa o argumento.
+- Sem o passo de `pnpm-lock` e sem o build-arg do Sonatype: não há `package.json` na raiz e `apps/concierge/Dockerfile` não usa o argumento. Backdoor e Console possuem Dockerfiles próprios e não fazem parte da imagem do núcleo.
 - Os workflows só oferecem o ambiente `dev`.
 
 ## Passo a passo de quem opera
@@ -66,7 +66,7 @@ Como foi conferido: a config e as regras foram carregadas em um Oathkeeper `v25.
 | Login do Studio no navegador | o Studio ainda não obtém o JWT do Auth0 sozinho. Ele abre (arquivos estáticos), mas as chamadas a `/api` levam 401 do proxy. Falta um fluxo de login no front |
 | `/metrics` e ServiceMonitor | o serviço ainda não expõe `/metrics`. Sem HPA, PDB do app e dashboard pelo mesmo motivo e porque roda com uma réplica |
 | Mais de uma réplica | cache em processo (regras dos ganchos, memória, pedidos, mapeamento): uma segunda réplica serviria dado velho após escrita na outra. Exige invalidação compartilhada |
-| Servidor MCP legado em Node (`mcp/`) | fora da imagem. `MCP_URL` fica vazio; os recursos vêm do Nexus ou do instantâneo `okf/nexus/<account>.yaml`. Sem `MCP_URL` o serviço também não monta o token B2C que o Gruvi usaria |
+| Servidor MCP legado em Node (`mcp/`) | fora da imagem. `MCP_URL` fica vazio; os recursos vêm do Nexus ou do instantâneo `seeds/catalogo/nexus/<account>.yaml`. Sem `MCP_URL` o serviço também não monta o token B2C que o Gruvi usaria |
 | Staging e prod | os hosts, namespaces e o patch de host do Ingress por ambiente ainda não foram definidos. Dois Ingress com o mesmo host no `idp-shared` disputariam o tráfego |
 | Preview por branch | o `deploy-branch.yml` existe, mas o preview usa o mesmo segredo e banco do dev e aplica as migrations da branch nele. Use com cuidado |
 

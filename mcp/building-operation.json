@@ -80,32 +80,6 @@
               }
             }
           },
-          "500": {
-            "description": "Service is down",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "example": {
-                    "status": "error",
-                    "info": {},
-                    "error": {
-                      "nestjs-docs": {
-                        "status": "down",
-                        "message": "Service is not available"
-                      }
-                    },
-                    "details": {
-                      "nestjs-docs": {
-                        "status": "down",
-                        "message": "Service is not available"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
           "503": {
             "description": "The Health Check is not successful",
             "content": {
@@ -245,10 +219,24 @@
                               "VALIDATION_ERROR": "VALIDATION_ERROR",
                               "FACE_ID_VALIDATION_ERROR": "FACE_ID_VALIDATION_ERROR",
                               "NOT_FOUND_ERROR": "NOT_FOUND_ERROR",
+                              "HTTP_CLIENT_ERROR": "HTTP_CLIENT_ERROR",
                               "UNAUTHORIZED_ERROR": "UNAUTHORIZED_ERROR",
                               "EXTERNAL_COMMUNICATION_ERROR": "EXTERNAL_COMMUNICATION_ERROR",
                               "INVITE_PROCESS_NOT_FINISHED": "INVITE_PROCESS_NOT_FINISHED",
-                              "ONE_SIGNAL_APP_ALREADY_EXISTS": "ONE_SIGNAL_APP_ALREADY_EXISTS"
+                              "ONE_SIGNAL_APP_ALREADY_EXISTS": "ONE_SIGNAL_APP_ALREADY_EXISTS",
+                              "WHATSAPP_NOT_FOUND": "WHATSAPP_NOT_FOUND",
+                              "CONDOMINIUM_WITHOUT_COMPANY": "CONDOMINIUM_WITHOUT_COMPANY",
+                              "GRUVI_ASSIST_ALREADY_ACTIVE": "GRUVI_ASSIST_ALREADY_ACTIVE",
+                              "GRUVI_ASSIST_NOT_CONFIGURED": "GRUVI_ASSIST_NOT_CONFIGURED",
+                              "ATENDE_WABA_ID_UNAVAILABLE": "ATENDE_WABA_ID_UNAVAILABLE",
+                              "WABA_BOT_ASSIGN_REJECTED": "WABA_BOT_ASSIGN_REJECTED",
+                              "GRUVI_ASSIST_NOT_ACTIVE": "GRUVI_ASSIST_NOT_ACTIVE",
+                              "WHATSAPP_UNCHANGED": "WHATSAPP_UNCHANGED",
+                              "WHATSAPP_OTHER_ATENDE_ACCOUNT": "WHATSAPP_OTHER_ATENDE_ACCOUNT",
+                              "IMAGE_NOT_UPLOADED": "IMAGE_NOT_UPLOADED",
+                              "INVALID_IMAGE": "INVALID_IMAGE",
+                              "STORAGE_ERROR": "STORAGE_ERROR",
+                              "RECOGNITION_ERROR": "RECOGNITION_ERROR"
                             }
                           ],
                           "description": "Error code.",
@@ -1864,6 +1852,479 @@
         "summary": "Consultar código de retirada de uma encomenda",
         "tags": [
           "[Building Operation] Packages"
+        ]
+      }
+    },
+    "/building-operation/companies/{companyId}/units/{unitId}/fees": {
+      "get": {
+        "description": "Consulta uma cobrança da unidade no mês informado, com valor, vencimento, situação e dados disponíveis do boleto. Exige Authorization: Bearer com JWT Gruvi ou Person e verifica os vínculos do telefone informado. Para moradores, a unidade deve constar nos vínculos desse telefone; responsáveis legais também podem informar o identificador numérico da unidade no ERP.\n\nA integração implementada consulta cobranças pendentes na Superlógica e depende dos dados de sincronização da unidade e da licença do condomínio. Retorna uma única cobrança, sem paginação: prioriza a disponível com vencimento mais antigo; quando nenhuma está disponível, retorna a de vencimento mais recente entre as recebidas. A consulta solicita até 50 cobranças ao ERP e não busca páginas adicionais. Se nenhuma for encontrada, retorna HTTP 200 com data.fee igual a null.\n\nCobranças vencidas podem permanecer disponíveis quando o ERP não as bloqueia. Para cobranças disponíveis, o BFF tenta obter a linha digitável e validar o link derivado do PDF; falhas nessas duas tentativas não impedem o HTTP 200 e podem deixar os campos nulos. is_available indica a situação da cobrança e não garante a presença de linha digitável ou links. invoice_url é o endereço de fatura informado pela integração, quando presente. A operação não gera boleto novo nem realiza pagamento.",
+        "operationId": "GetUnitFeeByUnitIdController_handle",
+        "parameters": [
+          {
+            "name": "filter[due-month]",
+            "required": true,
+            "in": "query",
+            "description": "Ano e mês de vencimento da cobrança, no formato YYYY-MM, com mês entre 01 e 12. A consulta abrange do primeiro ao último dia desse mês. A situação relativa ao vencimento é calculada com a data atual de America/Sao_Paulo. Não há mês padrão nem restrição no BFF a meses passados ou futuros.",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "minLength": 7,
+              "maxLength": 7,
+              "example": "2026-12"
+            }
+          },
+          {
+            "name": "filter[mobile-number]",
+            "required": true,
+            "in": "query",
+            "description": "Telefone do morador ou responsável legal usado para verificar o vínculo com o condomínio e a unidade. Informe somente dígitos: código do Brasil (55), DDD e número, totalizando 12 ou 13 dígitos. Este filtro não substitui a autenticação Bearer.",
+            "schema": {
+              "type": "string",
+              "pattern": "^55\\d{10,11}$",
+              "minLength": 12,
+              "maxLength": 13,
+              "example": "5511900000000"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "path",
+            "description": "Identificador da unidade vinculada ao telefone informado. Aceita o identificador da unidade no CondCore, no Fastpass/Sync ou o identificador externo Gruvi. Quando o telefone é reconhecido como responsável legal do condomínio, também aceita diretamente o identificador numérico da unidade no ERP. O BFF resolve internamente a licença e o identificador da unidade para consultar a cobrança.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "841"
+            }
+          },
+          {
+            "name": "companyId",
+            "required": true,
+            "in": "path",
+            "description": "Identificador do condomínio (empresa) no contexto da operação.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "example": "5629"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Consulta concluída. data.fee contém a cobrança selecionada ou null quando o ERP não retorna cobranças para a unidade no mês. Uma cobrança paga ou indisponível também pode ser retornada, com is_available igual a false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GetUnitFeeByUnitIdDTO"
+                    }
+                  }
+                },
+                "examples": {
+                  "boletoDisponivel": {
+                    "summary": "Cobrança disponível com linha digitável e PDF",
+                    "value": {
+                      "data": {
+                        "fee": {
+                          "id": "481",
+                          "unit": "101",
+                          "block": "A",
+                          "value": 285.5,
+                          "due_date": "2026-12-10",
+                          "status": "open",
+                          "status_description": "A vencer",
+                          "billet_code": "00000 00000 00000 000000 00000 000000 0 00000000000000",
+                          "pdf_url": "https://cobrancas.example.com/boletos/481.pdf",
+                          "invoice_url": "https://cobrancas.example.com/faturas/481",
+                          "is_available": true
+                        }
+                      }
+                    }
+                  },
+                  "boletoIndisponivel": {
+                    "summary": "Cobrança bloqueada pelo ERP",
+                    "value": {
+                      "data": {
+                        "fee": {
+                          "id": "482",
+                          "unit": "101",
+                          "block": null,
+                          "value": 285.5,
+                          "due_date": "2026-12-10",
+                          "status": "unavailable",
+                          "status_description": null,
+                          "invoice_url": null,
+                          "is_available": false
+                        }
+                      }
+                    }
+                  },
+                  "semCobranca": {
+                    "summary": "Nenhuma cobrança retornada para o mês",
+                    "value": {
+                      "data": {
+                        "fee": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros ausentes ou inválidos: companyId deve conter somente dígitos, unitId não pode ser vazio, telefone deve seguir o padrão brasileiro e mês deve usar YYYY-MM (VALIDATION_ERROR). Também pode representar HTTP 400 propagado por uma integração (EXTERNAL_COMMUNICATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Identificador gerado pelo BFF para rastrear o erro.",
+                          "example": "9f11bdf8-7f1c-4839-a2a5-cb02d790a354"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION_ERROR",
+                            "EXTERNAL_COMMUNICATION_ERROR"
+                          ],
+                          "description": "Categoria do erro atribuída pelo BFF."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Mensagem do BFF ou do provedor; o texto pode variar conforme a falha."
+                        },
+                        "reasons": {
+                          "description": "Detalhes da validação ou motivos fornecidos pela integração. O formato varia e o campo pode ser omitido."
+                        },
+                        "details": {
+                          "description": "Informações adicionais do erro de integração, quando presentes; sem estrutura fixa."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer ausente ou rejeitado pelas estratégias JWT Gruvi e Person (UNAUTHORIZED_ERROR), ou HTTP 401 propagado por uma integração (EXTERNAL_COMMUNICATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Identificador gerado pelo BFF para rastrear o erro.",
+                          "example": "9f11bdf8-7f1c-4839-a2a5-cb02d790a354"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNAUTHORIZED_ERROR",
+                            "EXTERNAL_COMMUNICATION_ERROR"
+                          ],
+                          "description": "Categoria do erro atribuída pelo BFF."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Mensagem do BFF ou do provedor; o texto pode variar conforme a falha."
+                        },
+                        "reasons": {
+                          "description": "Detalhes da validação ou motivos fornecidos pela integração. O formato varia e o campo pode ser omitido."
+                        },
+                        "details": {
+                          "description": "Informações adicionais do erro de integração, quando presentes; sem estrutura fixa."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A unidade não consta nos vínculos do telefone informado e não se aplica o acesso por identificador numérico do ERP para responsável legal (UNAUTHORIZED_ERROR). Também pode representar HTTP 403 propagado por uma integração (EXTERNAL_COMMUNICATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Identificador gerado pelo BFF para rastrear o erro.",
+                          "example": "9f11bdf8-7f1c-4839-a2a5-cb02d790a354"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNAUTHORIZED_ERROR",
+                            "EXTERNAL_COMMUNICATION_ERROR"
+                          ],
+                          "description": "Categoria do erro atribuída pelo BFF."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Mensagem do BFF ou do provedor; o texto pode variar conforme a falha."
+                        },
+                        "reasons": {
+                          "description": "Detalhes da validação ou motivos fornecidos pela integração. O formato varia e o campo pode ser omitido."
+                        },
+                        "details": {
+                          "description": "Informações adicionais do erro de integração, quando presentes; sem estrutura fixa."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Dados de sincronização da unidade sem correspondência com licença e identificador no ERP (NOT_FOUND_ERROR), ou cobranças indisponíveis para o condomínio quando o ERP retorna status 403 ou 404 no corpo da resposta (NOT_FOUND_ERROR). Também pode representar HTTP 404 propagado por uma integração (EXTERNAL_COMMUNICATION_ERROR). Ausência de cobrança no mês retorna HTTP 200 com data.fee igual a null.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Identificador gerado pelo BFF para rastrear o erro.",
+                          "example": "9f11bdf8-7f1c-4839-a2a5-cb02d790a354"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_FOUND_ERROR",
+                            "EXTERNAL_COMMUNICATION_ERROR"
+                          ],
+                          "description": "Categoria do erro atribuída pelo BFF."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Mensagem do BFF ou do provedor; o texto pode variar conforme a falha."
+                        },
+                        "reasons": {
+                          "description": "Detalhes da validação ou motivos fornecidos pela integração. O formato varia e o campo pode ser omitido."
+                        },
+                        "details": {
+                          "description": "Informações adicionais do erro de integração, quando presentes; sem estrutura fixa."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro inesperado no BFF, com código UNKNOWN_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Identificador gerado pelo BFF para rastrear o erro.",
+                          "example": "9f11bdf8-7f1c-4839-a2a5-cb02d790a354"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNKNOWN_ERROR"
+                          ],
+                          "description": "Categoria do erro atribuída pelo BFF."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Mensagem do BFF ou do provedor; o texto pode variar conforme a falha."
+                        },
+                        "reasons": {
+                          "description": "Detalhes da validação ou motivos fornecidos pela integração. O formato varia e o campo pode ser omitido."
+                        },
+                        "details": {
+                          "description": "Informações adicionais do erro de integração, quando presentes; sem estrutura fixa."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Falha de comunicação, HTTP 5xx ou falha no processamento de uma integração usada na consulta de vínculos, autenticação interna, sincronização da unidade ou cobrança. Falhas apenas na obtenção da linha digitável ou do PDF são toleradas e não geram este erro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Identificador gerado pelo BFF para rastrear o erro.",
+                          "example": "9f11bdf8-7f1c-4839-a2a5-cb02d790a354"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "EXTERNAL_COMMUNICATION_ERROR"
+                          ],
+                          "description": "Categoria do erro atribuída pelo BFF."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Mensagem do BFF ou do provedor; o texto pode variar conforme a falha."
+                        },
+                        "reasons": {
+                          "description": "Detalhes da validação ou motivos fornecidos pela integração. O formato varia e o campo pode ser omitido."
+                        },
+                        "details": {
+                          "description": "Informações adicionais do erro de integração, quando presentes; sem estrutura fixa."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Outros erros da integração podem preservar o status HTTP inferior a 500 e usar EXTERNAL_COMMUNICATION_ERROR. reasons e details são opcionais e podem ter formatos diferentes conforme a origem do erro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Identificador gerado pelo BFF para rastrear o erro.",
+                          "example": "9f11bdf8-7f1c-4839-a2a5-cb02d790a354"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "EXTERNAL_COMMUNICATION_ERROR"
+                          ],
+                          "description": "Categoria do erro atribuída pelo BFF."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Mensagem do BFF ou do provedor; o texto pode variar conforme a falha."
+                        },
+                        "reasons": {
+                          "description": "Detalhes da validação ou motivos fornecidos pela integração. O formato varia e o campo pode ser omitido."
+                        },
+                        "details": {
+                          "description": "Informações adicionais do erro de integração, quando presentes; sem estrutura fixa."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consultar boleto de uma unidade por mês de vencimento",
+        "tags": [
+          "[Building Operation] Fees"
         ]
       }
     },
@@ -4158,6 +4619,121 @@
           }
         ],
         "summary": "Cadastrar documento de apoio do condomínio",
+        "tags": [
+          "[Building Operation] Gruvi Assist"
+        ]
+      }
+    },
+    "/building-operation/{persona}/gruvi-assist/tenants/{tenantId}/documents/{documentId}/uploaded": {
+      "post": {
+        "operationId": "ConfirmDocumentUploadController_handle",
+        "parameters": [
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "description": "Document identifier (UUID)",
+            "schema": {
+              "example": "019c2a49-05bd-7eda-8ac9-d549977b0f3a",
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantId",
+            "required": true,
+            "in": "path",
+            "description": "Tenant identifier (UUID)",
+            "schema": {
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          },
+          {
+            "name": "persona",
+            "required": true,
+            "in": "path",
+            "description": "Persona of the user.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "manager",
+                "administrator"
+              ],
+              "examples": [
+                "manager",
+                "administrator"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Gruvi Assist document upload confirmed; processing queued"
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "example": "9f11bdf8-7f1c-4839-a2a5-cb02d790a354",
+                          "description": "Unique identifier for tracking each error."
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            {
+                              "UNKNOWN_ERROR": "UNKNOWN_ERROR",
+                              "VALIDATION_ERROR": "VALIDATION_ERROR",
+                              "FACE_ID_VALIDATION_ERROR": "FACE_ID_VALIDATION_ERROR",
+                              "NOT_FOUND_ERROR": "NOT_FOUND_ERROR",
+                              "HTTP_CLIENT_ERROR": "HTTP_CLIENT_ERROR",
+                              "UNAUTHORIZED_ERROR": "UNAUTHORIZED_ERROR",
+                              "EXTERNAL_COMMUNICATION_ERROR": "EXTERNAL_COMMUNICATION_ERROR",
+                              "INVITE_PROCESS_NOT_FINISHED": "INVITE_PROCESS_NOT_FINISHED",
+                              "ONE_SIGNAL_APP_ALREADY_EXISTS": "ONE_SIGNAL_APP_ALREADY_EXISTS",
+                              "WHATSAPP_NOT_FOUND": "WHATSAPP_NOT_FOUND",
+                              "CONDOMINIUM_WITHOUT_COMPANY": "CONDOMINIUM_WITHOUT_COMPANY",
+                              "GRUVI_ASSIST_ALREADY_ACTIVE": "GRUVI_ASSIST_ALREADY_ACTIVE",
+                              "GRUVI_ASSIST_NOT_CONFIGURED": "GRUVI_ASSIST_NOT_CONFIGURED",
+                              "ATENDE_WABA_ID_UNAVAILABLE": "ATENDE_WABA_ID_UNAVAILABLE",
+                              "WABA_BOT_ASSIGN_REJECTED": "WABA_BOT_ASSIGN_REJECTED",
+                              "GRUVI_ASSIST_NOT_ACTIVE": "GRUVI_ASSIST_NOT_ACTIVE",
+                              "WHATSAPP_UNCHANGED": "WHATSAPP_UNCHANGED",
+                              "WHATSAPP_OTHER_ATENDE_ACCOUNT": "WHATSAPP_OTHER_ATENDE_ACCOUNT",
+                              "IMAGE_NOT_UPLOADED": "IMAGE_NOT_UPLOADED",
+                              "INVALID_IMAGE": "INVALID_IMAGE",
+                              "STORAGE_ERROR": "STORAGE_ERROR",
+                              "RECOGNITION_ERROR": "RECOGNITION_ERROR"
+                            }
+                          ],
+                          "description": "Error code.",
+                          "example": "EXTERNAL_COMMUNICATION_ERROR"
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Error message.",
+                          "example": "Error when trying to confirm document upload"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "tags": [
           "[Building Operation] Gruvi Assist"
         ]
@@ -7751,7 +8327,7 @@
             "name": "filter[profile]",
             "required": false,
             "in": "query",
-            "description": "Perfil do usuário no tenant: atendente corresponde a MEMBER e administrador a OWNER. Aceita um valor; omitido não envia filtro de perfil.",
+            "description": "Perfil do usuário no tenant: atendente corresponde a MEMBER (funcionário do condomínio ou prestador contratado pelo síndico) e administrador a OWNER (síndico). Aceita um valor; omitido não envia filtro de perfil.",
             "schema": {
               "enum": [
                 "atendente",
@@ -9462,7 +10038,7 @@
   },
   "info": {
     "title": "Building Operation BFF API",
-    "description": "API de operações e administração condominial do portal Gruvi. Use este documento para consultar vínculos de moradores e unidades, criar autorizações de visita, consultar encomendas e administrar os recursos do Gruvi Assist disponibilizados ao condomínio.\n\nCompanies reúne os vínculos condominiais consultados por telefone. Visits trata motivos e autorizações de visita. Packages permite consultar encomendas e seus códigos de retirada.\n\nGruvi Assist reúne a configuração e o gerenciamento das funcionalidades de atendimento do condomínio no portal Gruvi: identificação do ambiente de atendimento (tenant), usuários e perfis da equipe, grupos de atendimento, categorias de funcionalidades e tópicos personalizados, documentos de apoio e preferências do usuário autenticado. As integrações e regras específicas estão descritas em cada operação.\n\nA autenticação usa Authorization: Bearer. Companies, Visits e Packages aceitam JWT Gruvi ou Person. As operações de Gruvi Assist aceitam JWT Person ou Superlogica, exceto preferências pessoais, que exigem JWT Person e a claim email. O parâmetro persona representa o contexto declarado no caminho e possui valores validados por operação; ele não substitui a autenticação nem comprova, por si só, permissões.\n\nAs operações de negócio retornam dados em data; as listagens paginadas também incluem links e meta. Exclusões com HTTP 204 não retornam corpo. Erros tratados pelo BFF usam o envelope error, e falhas da integração podem preservar status HTTP inferiores a 500. Consulte os contratos das operações para campos, efeitos e limitações.",
+    "description": "API de operações e administração condominial do portal Gruvi. Use este documento para consultar vínculos de moradores e unidades, criar autorizações de visita, consultar encomendas e boletos de unidades e administrar os recursos do Gruvi Assist disponibilizados ao condomínio.\n\nCompanies reúne os vínculos condominiais consultados por telefone. Visits trata motivos e autorizações de visita. Packages permite consultar encomendas e seus códigos de retirada. Fees permite consultar uma cobrança da unidade por mês de vencimento, com situação, disponibilidade, linha digitável e links do boleto quando disponíveis, na integração com a Superlógica.\n\nGruvi Assist reúne a configuração e o gerenciamento das funcionalidades de atendimento do condomínio no portal Gruvi: identificação do ambiente de atendimento (tenant), usuários e perfis da equipe, grupos de atendimento, categorias de funcionalidades e tópicos personalizados, documentos de apoio e preferências do usuário autenticado. As integrações e regras específicas estão descritas em cada operação.\n\nA autenticação usa Authorization: Bearer. Companies, Visits, Packages e Fees aceitam JWT Gruvi ou Person. As operações de Gruvi Assist aceitam JWT Person ou Superlogica, exceto preferências pessoais, que exigem JWT Person e a claim email. O parâmetro persona representa o contexto declarado no caminho e possui valores validados por operação; ele não substitui a autenticação nem comprova, por si só, permissões.\n\nAs operações de negócio retornam dados em data; as listagens paginadas também incluem links e meta. Exclusões com HTTP 204 não retornam corpo. Erros tratados pelo BFF usam o envelope error, e falhas da integração podem preservar status HTTP inferiores a 500. Consulte os contratos das operações para campos, efeitos e limitações.",
     "version": "1.0",
     "contact": {}
   },
@@ -9478,6 +10054,10 @@
     {
       "name": "[Building Operation] Packages",
       "description": "Consulta de encomendas por unidade e telefone do morador e obtenção do código de retirada informado pelo facility-operations."
+    },
+    {
+      "name": "[Building Operation] Fees",
+      "description": "Consulta de uma cobrança por unidade e mês de vencimento, com verificação do vínculo por telefone e integração com a Superlógica. Apresenta situação, disponibilidade, linha digitável e links do boleto quando fornecidos ou obtidos."
     },
     {
       "name": "[Building Operation] Gruvi Assist",
@@ -9976,6 +10556,113 @@
         },
         "required": [
           "delivery_code"
+        ]
+      },
+      "FeeDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador da cobrança no ERP.",
+            "example": "481"
+          },
+          "unit": {
+            "type": "string",
+            "description": "Designação da unidade na cobrança, como o número do apartamento.",
+            "example": "101"
+          },
+          "block": {
+            "type": "string",
+            "description": "Bloco da unidade; pode ser nulo ou omitido quando não informado.",
+            "nullable": true,
+            "example": "A"
+          },
+          "value": {
+            "type": "number",
+            "description": "Valor total informado pela integração, convertido em número. A resposta não inclui um campo de moeda.",
+            "example": 285.5
+          },
+          "due_date": {
+            "type": "string",
+            "description": "Data de vencimento da cobrança, no formato YYYY-MM-DD.",
+            "format": "date",
+            "example": "2026-12-10"
+          },
+          "status": {
+            "type": "string",
+            "description": "Situação calculada pelo BFF com a data atual de America/Sao_Paulo. paid: liquidação informada pelo ERP; unavailable: motivo de indisponibilidade preenchido e diferente de 0; overdue: vencimento anterior a hoje; due_today: vence hoje; due_soon: vence nos próximos 1 a 7 dias; open: vence em mais de 7 dias. A liquidação tem precedência sobre a indisponibilidade, e ambas sobre a comparação de datas. Embora a consulta solicite cobranças pendentes, o mapeamento preserva paid se o ERP retornar uma cobrança liquidada.",
+            "enum": [
+              "paid",
+              "open",
+              "due_today",
+              "due_soon",
+              "overdue",
+              "unavailable"
+            ],
+            "example": "open"
+          },
+          "status_description": {
+            "type": "string",
+            "description": "Texto de situação fornecido pelo ERP para exibição. Pode ser nulo ou omitido e não determina o valor do campo status.",
+            "nullable": true,
+            "example": "A vencer"
+          },
+          "billet_code": {
+            "type": "string",
+            "description": "Linha digitável extraída do miniboleto, sem código Pix. A consulta é tentada para cobranças disponíveis. Pode ser nula quando o link não é informado, a extração não encontra o código ou ocorre falha; pode ser omitida quando a cobrança não está disponível.",
+            "nullable": true,
+            "example": "00000 00000 00000 000000 00000 000000 0 00000000000000"
+          },
+          "pdf_url": {
+            "type": "string",
+            "description": "URL de PDF derivada de invoice_url para cobranças disponíveis. O BFF a retorna quando consegue consultar o endereço e o Content-Type contém application/pdf. Pode ser nula se a derivação ou a consulta falhar, e omitida quando a cobrança não está disponível.",
+            "format": "uri",
+            "nullable": true,
+            "example": "https://cobrancas.example.com/boletos/481.pdf"
+          },
+          "invoice_url": {
+            "type": "string",
+            "description": "URL da página da fatura informada pelo ERP, que pode ser usada quando pdf_url não estiver disponível. Pode ser nula ou omitida; sua presença não altera is_available nem garante que a cobrança esteja liberada.",
+            "format": "uri",
+            "nullable": true,
+            "example": "https://cobrancas.example.com/faturas/481"
+          },
+          "is_available": {
+            "type": "boolean",
+            "description": "Indica disponibilidade pela situação: true para open, due_today, due_soon e overdue; false para paid e unavailable. Não depende da presença de billet_code, pdf_url ou invoice_url, que podem faltar mesmo quando este campo é true.",
+            "example": true
+          }
+        },
+        "required": [
+          "id",
+          "unit",
+          "value",
+          "due_date",
+          "status",
+          "is_available"
+        ]
+      },
+      "GetUnitFeeByUnitIdDTO": {
+        "type": "object",
+        "properties": {
+          "fee": {
+            "description": "Cobrança selecionada para a unidade e o mês informado. É null quando a consulta do ERP retorna uma coleção vazia.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FeeDTO"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "fee"
         ]
       },
       "AttendanceGroupDTO": {
@@ -10884,7 +11571,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Perfil do usuário no tenant: atendente corresponde a MEMBER e administrador a OWNER na integração.",
+            "description": "Perfil da pessoa no tenant: atendente corresponde a MEMBER (funcionário do condomínio ou prestador contratado pelo síndico) e administrador a OWNER (síndico). O perfil é o mesmo em todos os condomínios dos quais a pessoa participa.",
             "enum": [
               "atendente",
               "administrador"
@@ -10945,7 +11632,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Perfil do usuário no tenant: atendente corresponde a MEMBER e administrador a OWNER na integração.",
+            "description": "Perfil da pessoa no tenant: atendente corresponde a MEMBER (funcionário do condomínio ou prestador contratado pelo síndico) e administrador a OWNER (síndico). O perfil é o mesmo em todos os condomínios dos quais a pessoa participa.",
             "enum": [
               "atendente",
               "administrador"
@@ -10995,7 +11682,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Perfil do usuário no tenant: atendente corresponde a MEMBER e administrador a OWNER na integração.",
+            "description": "Perfil da pessoa no tenant: atendente corresponde a MEMBER (funcionário do condomínio ou prestador contratado pelo síndico) e administrador a OWNER (síndico). O perfil é o mesmo em todos os condomínios dos quais a pessoa participa.",
             "enum": [
               "atendente",
               "administrador"
@@ -11035,7 +11722,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Perfil solicitado no tenant: atendente corresponde a MEMBER e administrador a OWNER na integração.",
+            "description": "Perfil solicitado no tenant: atendente corresponde a MEMBER (funcionário do condomínio ou prestador contratado pelo síndico) e administrador a OWNER (síndico). O perfil pertence à pessoa e é o mesmo em todos os condomínios dos quais ela participa.",
             "enum": [
               "atendente",
               "administrador"
@@ -11118,7 +11805,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Perfil solicitado no tenant: atendente corresponde a MEMBER e administrador a OWNER na integração.",
+            "description": "Perfil solicitado no tenant: atendente corresponde a MEMBER (funcionário do condomínio ou prestador contratado pelo síndico) e administrador a OWNER (síndico). Alterar o perfil afeta todos os condomínios dos quais a pessoa participa.",
             "enum": [
               "atendente",
               "administrador"

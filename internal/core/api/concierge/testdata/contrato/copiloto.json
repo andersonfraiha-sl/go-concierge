@@ -1,0 +1,17 @@
+{
+  "mensagem": "Pronto.",
+  "propostas": [
+    {
+      "id": "0",
+      "resumo": "Mudar os textos de Minhas Encomendas",
+      "operacao": {
+        "tipo": "preencher_textos",
+        "skill": "encomendas",
+        "textos": {
+          "titulo": "Consultar encomendas"
+        }
+      }
+    }
+  ],
+  "recusas": []
+}

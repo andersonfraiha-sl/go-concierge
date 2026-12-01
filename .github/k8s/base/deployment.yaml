@@ -41,7 +41,7 @@ spec:
           # do diretório de trabalho, que não existe na imagem: tudo vem do ConfigMap e do Secret.
           args:
             - -root
-            - /app/okf
+            - /app/seeds/catalogo
             - -addr
             - 0.0.0.0:8080
             - -migrar
@@ -82,7 +82,7 @@ spec:
             limits:
               cpu: "1"
               memory: 768Mi
-          # O binário só escreve em /app/okf/var (cópia de trabalho do catálogo e arquivo do
+          # O binário só escreve em /app/okf/var (arquivo do
           # token B2C); /tmp fica por segurança de bibliotecas.
           securityContext:
             allowPrivilegeEscalation: false

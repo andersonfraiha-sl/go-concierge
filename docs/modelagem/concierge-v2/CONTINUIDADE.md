@@ -1,5 +1,35 @@
 # Continuidade do Concierge v2
 
+## Separação harness/core — implementação concluída em 24/11/2026
+
+Branch `feat/separacao-harness-core`, base `c60bbea`. Mesmo processo Concierge, três apps preservados. Referência atual: [SEPARACAO-HARNESS-CORE.md](SEPARACAO-HARNESS-CORE.md). As seções seguintes são histórico das rodadas anteriores.
+
+- `internal/harness/{atendimento,agentes,pedidos,memoria,ganchos,conteudo,configuracao,canais,sessoes,persistencia,identificacao}` contém comportamento e contratos. Teste de arquitetura verifica dependências transitivas, sem core/Ent/PostgreSQL.
+- `internal/core` contém APIs, clientes, consultas, transações, administração, catálogo e infraestrutura de banco. `apps/concierge/cmd/concierge` passou a ser a entrada curta do executável. Um único `go.mod`, sem cópia das implementações.
+- Runtime, estado administrativo, conteúdo, auditoria, catálogo, regras, retenção, entrega e CLI conectado usam as fronteiras HTTP. Credenciais efêmeras em loopback, prova administrativa assinada e recarga das permissões por operação. Operações que exigem resultado conhecido não repetem escritas incertas.
+- Boot/migrations/seed/materialização inicial/importação de infraestrutura permanecem no core. Banco v2 em `internal/core/banco`; geradores Ent/sqlc e baseline reproduzidos sem mudança do schema. Makefile, scripts e CI acompanham os novos caminhos.
+- Builds, vet, lint, arquitetura, geradores e testes focados aprovados. Smoke de processo com PostgreSQL descartável passou: boot, readiness, rotas administrativas, regras, configuração do CLI e encerramento por SIGTERM. CLI offline também passou com modelo mock. Evidências e seis falhas preexistentes da suíte global em [VALIDACAO-HARNESS-CORE.md](VALIDACAO-HARNESS-CORE.md); logs em `/tmp/concierge-harness-core/`. Não repetir checks aprovados por simples retomada.
+- Bwrap ainda falha com `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`. Duas sessões Terra 6.1 high foram tentadas; principal assumiu conforme autorização do usuário. Comandos elevados locais de leitura/patch/validação funcionam. Erros literais em `.temp/ERROS-FERRAMENTAS-HARNESS-CORE.md`.
+- Nenhum restart, push ou deploy. As integrações reais e o banco da stack existente não foram usados nos testes.
+- Próximo passo: combinar a aplicação local e o teste manual pelo Console. O processo ativo ainda usa a imagem anterior. O schema foi preservado e este refactor não requer reset de banco nem remoção de volumes.
+
+## Separação das aplicações concluída — 23/11/2026
+
+- Base anterior registrada, a pedido do usuário, no commit `efbcc2f`, na branch `feat/refactor-identidade-canais-db`; workspace estava limpo. A separação fica registrada na branch `feat/separacao-aplicacoes`, criada a partir dessa base. Sem push.
+- Marco 1 concluído: Backdoor e Console com frontend/API próprios, Concierge com runtime e persistência atual. Código em `apps/{backdoor,console,concierge}`, preservando `cmd`, `internal` e `web`; domínio e `go.mod` continuam na raiz. Guia operacional: `SEPARACAO-APLICACOES.md`.
+- Backdoor em `http://127.0.0.1:8091/studio/`, Console em `http://127.0.0.1:8092/console` e Concierge/API/webhook em 8090. As aplicações visuais consomem HTTP do núcleo, sem dependências de banco/runtime. O núcleo valida entregas emuladas antes de o Console armazená-las.
+- Três imagens finais construídas e Composes raiz/individuais válidos. `build.sh` e documentação atualizados. `.env` local recebeu somente `CONCIERGE_GOOGLE_CREDENTIALS_FILE`, com o caminho absoluto da credencial já utilizada; demais configurações preservadas.
+- Testes focados de infraestrutura HTTP, APIs visuais, arquitetura, autorização e envio passaram. `TestConsoleSeparadoProcessaConversa` passou com processo real do Console e LLM simulado. Typecheck/build do Studio, seis arquivos/90 testes, Biome dos arquivos alterados, `go vet` dos pacotes afetados e golangci-lint v2.15.0 (zero achados) passaram.
+- Smoke das imagens visuais finais aprovado: páginas, assets, readiness e APIs de leitura responderam 200. Somente GET contra o núcleo já ativo; sem autenticação B2C, conversas LLM ou operações de negócio reais. Containers temporários removidos; IDs/inícios dos serviços preexistentes permaneceram iguais. Evidência: `/tmp/concierge-separacao-20261123/smoke-imagens.json`.
+- Uma execução anterior do pacote principal inteiro revelou duas famílias de falhas de fixtures: `TestSessoesFicamNaImplantacao` e `TestE2EGanchosRegrasDeExemplo`. Ambas foram reproduzidas na base `efbcc2f` (`falhas-base.log`), sem relação com a separação. Expectativas de páginas extraídas foram adaptadas; testes HTTP finais passaram. Não executar novamente o pacote inteiro por retomada de contexto.
+- Demais evidências em `/tmp/concierge-separacao-20261123/`: `build-docker-final.log`, `testes-http-encerramento.log`, `http-focado-final.log`, `studio-checks.log`, `studio-biome.log`, `vet-afetados.log` e `lint-afetados-final.log`. Não foram usados subagentes nem executadas as suítes globais Go/Studio nesta rodada.
+- Stack existente não reiniciada, banco e volumes não alterados; rede `go-concierge_default` e volume `go-concierge_pgdata_v2` preservados. O usuário pode aplicar com `docker compose up -d --build` e testar pelas novas portas.
+- Próximo marco, ainda sem implementação: API de dados consumida por todos, incluindo o próprio runtime. Confirmar com o usuário antes de iniciar futuras implementações; ele autorizou concluir esta rodada e reforçou economia de tokens, ausência de subagentes e testes proporcionais. Não repetir checks aprovados sem mudança relevante.
+
+## Histórico anterior à separação
+
+Os registros abaixo preservam os caminhos, comandos e limites das rodadas anteriores. Para estrutura, execução e pendências atuais, usar a seção acima e `SEPARACAO-APLICACOES.md`.
+
 Branch: `feat/refactor-identidade-canais-db`
 Base do refactor: `8ad19a2` (baseline v2). Implementação e validação de fechamento concluídas; consulte `git log` para os commits desta etapa. Sem push e sem substituir bancos ou volumes preexistentes.
 
