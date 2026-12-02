@@ -1,12 +1,14 @@
 import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { responderCom } from '@/test/fetchFalso';
-import { construtor, gestor, rotasBase } from './estadoFalso';
+import { renderComProvedores } from '@/test/render';
+import { CondominioPage } from './CondominioPage';
+import { rotasBase } from './estadoFalso';
 import { abrirCondominio } from './paginaDeTeste';
 
 describe('CondominioPage', () => {
   it('showsDefaultWithoutIdentification', async () => {
-    responderCom(rotasBase(construtor));
+    responderCom(rotasBase());
     abrirCondominio('*');
 
     expect(
@@ -15,9 +17,12 @@ describe('CondominioPage', () => {
     expect(screen.queryByText('Identificação')).not.toBeInTheDocument();
   });
 
-  it('gestorEditaConteudoDaEmpresaSemHabilitacaoLocal', async () => {
-    responderCom(rotasBase(gestor));
-    abrirCondominio('*');
+  it('editaConteudoDaEmpresaSemHabilitacaoLocal', async () => {
+    responderCom(rotasBase());
+    renderComProvedores(<CondominioPage />, {
+      rota: '/condominios/*?company_id=adm-exemplo',
+      caminho: '/condominios/:id',
+    });
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Conteúdo da empresa' }),
@@ -38,10 +43,7 @@ describe('CondominioPage', () => {
       }),
     );
 
-    it.each([
-      ['autorizado', construtor, true],
-      ['leitor', { ...construtor, permissoes: [] as string[] }, false],
-    ] as const)('%s mantém a permissão de edição', async (_papel, eu, editavel) => {
+    it('permite edição', async () => {
       Object.defineProperty(window, 'matchMedia', {
         configurable: true,
         writable: true,
@@ -56,12 +58,12 @@ describe('CondominioPage', () => {
           onchange: null,
         }),
       });
-      responderCom(rotasBase(eu));
+      responderCom(rotasBase());
       abrirCondominio();
 
       expect(
         await screen.findByRole('textbox', { name: 'Orientações para este condomínio' }),
-      ).toHaveAttribute('aria-readonly', String(!editavel));
+      ).toHaveAttribute('aria-readonly', 'false');
       expect(screen.queryByText('Identificação')).not.toBeInTheDocument();
     });
   });

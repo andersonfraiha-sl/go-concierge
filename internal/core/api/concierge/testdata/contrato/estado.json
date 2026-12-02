@@ -4,6 +4,10 @@
     {
       "id": "adm-a",
       "nome": "A"
+    },
+    {
+      "id": "adm-b",
+      "nome": "B"
     }
   ],
   "casos": [

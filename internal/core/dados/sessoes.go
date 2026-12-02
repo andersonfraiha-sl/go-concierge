@@ -14,7 +14,6 @@ import (
 	"go-concierge/internal/core/banco"
 	atende "go-concierge/internal/harness/atendimento"
 	"go-concierge/internal/harness/canais"
-	"go-concierge/internal/identidade"
 )
 
 const rotaCarregarSessao = "/interno/dados/v1/sessoes/carregar"
@@ -46,7 +45,7 @@ func NovasSessoes(cliente *Cliente) *SessoesRoteadas {
 }
 
 func (s *SessoesRoteadas) Salvar(ctx context.Context, r atende.RegistroSessao) error {
-	if _, ok := identidade.Usuario(ctx); ok {
+	if s.cliente.administrativo {
 		_, err := s.cliente.sessaoAdmin(ctx, pedidoSessaoAdmin{Acao: "salvar", ID: r.ID, Registro: &r}, true)
 		return err
 	}
@@ -54,7 +53,7 @@ func (s *SessoesRoteadas) Salvar(ctx context.Context, r atende.RegistroSessao) e
 }
 
 func (s *SessoesRoteadas) Carregar(ctx context.Context, id string) (atende.RegistroSessao, bool, error) {
-	if _, ok := identidade.Usuario(ctx); ok {
+	if s.cliente.administrativo {
 		res, err := s.cliente.sessaoAdmin(ctx, pedidoSessaoAdmin{Acao: "carregar", ID: id}, false)
 		if err != nil {
 			return atende.RegistroSessao{}, false, err
@@ -74,7 +73,7 @@ func (s *SessoesRoteadas) Carregar(ctx context.Context, id string) (atende.Regis
 }
 
 func (s *SessoesRoteadas) Listar(ctx context.Context, empresa string, limite int) ([]atende.RegistroSessao, error) {
-	if _, ok := identidade.Usuario(ctx); !ok {
+	if !s.cliente.administrativo {
 		return nil, atende.ErrEscopoSessao
 	}
 	res, err := s.cliente.sessaoAdmin(ctx, pedidoSessaoAdmin{Acao: "listar", Empresa: empresa, Limite: limite}, false)
@@ -93,7 +92,7 @@ func (s *SessoesRoteadas) Listar(ctx context.Context, empresa string, limite int
 }
 
 func (s *SessoesRoteadas) Remover(ctx context.Context, id string) error {
-	if _, ok := identidade.Usuario(ctx); !ok {
+	if !s.cliente.administrativo {
 		return atende.ErrEscopoSessao
 	}
 	_, err := s.cliente.sessaoAdmin(ctx, pedidoSessaoAdmin{Acao: "remover", ID: id}, true)

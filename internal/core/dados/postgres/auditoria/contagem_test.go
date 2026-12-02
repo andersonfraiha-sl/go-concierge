@@ -31,7 +31,7 @@ func TestDisparosPorRegraContaSoAsDecisoesDasRegrasPedidasNoPeriodo(t *testing.T
 		t.Fatal(err)
 	}
 
-	got, err := auditoriapg.DisparosPorRegra(t.Context(), b.Ent, agora.Add(-7*24*time.Hour), []string{"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000009"})
+	got, err := auditoriapg.DisparosPorRegra(t.Context(), b.Ent, "adm-a", agora.Add(-7*24*time.Hour), []string{"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000009"})
 
 	if err != nil {
 		t.Fatal(err)

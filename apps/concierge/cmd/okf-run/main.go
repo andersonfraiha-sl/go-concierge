@@ -88,7 +88,7 @@ func executar() int {
 		if base == "" {
 			base = "http://localhost:8090"
 		}
-		api := conciergeapi.Cliente{BaseURL: base, Token: os.Getenv("CONCIERGE_TOKEN"), UsuarioDev: os.Getenv("AUTH_DEV_USUARIO")}
+		api := conciergeapi.Cliente{BaseURL: base, Token: os.Getenv("CONCIERGE_TOKEN")}
 		config, err := api.Configuracao(ctx, company, id)
 		falha(err)
 		c := config.Canal

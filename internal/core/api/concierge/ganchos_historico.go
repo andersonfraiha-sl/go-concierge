@@ -7,15 +7,10 @@ import (
 	"slices"
 	"time"
 
-	"go-concierge/internal/acesso"
 	auditoriapg "go-concierge/internal/core/dados/postgres/auditoria"
-	admin "go-concierge/internal/harness/configuracao"
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/auditoria"
 )
-
-// Histórico dos ganchos: cada pessoa vê as linhas das administradoras e condomínios em que
-// tem ganchos.historico, e o protocolo só onde tem conversas.ver.
 
 const (
 	paginaDoHistorico    = 50
@@ -46,7 +41,7 @@ type linhaDoHistorico struct {
 	AdministradoraID string    `json:"administradora_id,omitempty"`
 	CondominioID     string    `json:"condominio_id,omitempty"`
 	SessaoID         string    `json:"sessao_id,omitempty"`
-	Protocolo        string    `json:"protocolo,omitempty"` // só com conversas.ver no condomínio da linha
+	Protocolo        string    `json:"protocolo,omitempty"`
 	UsuarioID        string    `json:"usuario_id,omitempty"`
 	Tela             string    `json:"tela,omitempty"`
 	Ferramenta       string    `json:"ferramenta,omitempty"`
@@ -59,12 +54,17 @@ type paginaDoHistoricoJSON struct {
 }
 
 func (s *servidor) ganchosHistorico(w http.ResponseWriter, r *http.Request) {
-	a, _ := acessoDe(r.Context())
 	filtro, depois, err := filtroDoHistorico(r.URL.Query(), time.Now())
 	if err != nil {
 		s.responderGanchos(w, r, "listar histórico", err)
 		return
 	}
+	company, err := administradoraPedida(r, s.implantacao)
+	if err != nil {
+		responderErroDeAlvo(w, r, err)
+		return
+	}
+	filtro.AdministradoraID = company
 	linhas, proximo, err := s.consultas.Historico(r.Context(), filtro, depois, paginaDoHistorico)
 	if err != nil {
 		s.responderGanchos(w, r, "listar histórico", err)
@@ -72,7 +72,7 @@ func (s *servidor) ganchosHistorico(w http.ResponseWriter, r *http.Request) {
 	}
 	pagina := paginaDoHistoricoJSON{Linhas: make([]linhaDoHistorico, len(linhas))}
 	for i, l := range linhas {
-		pagina.Linhas[i] = visaoDaLinha(l, podeVerProtocolo(a, l))
+		pagina.Linhas[i] = visaoDaLinha(l, false)
 	}
 	if proximo != nil {
 		pagina.Proximo = proximo.String()
@@ -80,47 +80,12 @@ func (s *servidor) ganchosHistorico(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pagina)
 }
 
-// escopoDoHistorico: Superlógica vê tudo; os demais, as administradoras e os condomínios
-// avulsos (os já cobertos por uma administradora ficam fora) com ganchos.historico.
-func escopoDoHistorico(a acesso.Acesso, m admin.Mapeamento) auditoriapg.Escopo {
-	if acesso.Permitido(a, acesso.GanchosHistorico, escopoSuperlogica) {
-		return auditoriapg.Escopo{Tudo: true}
-	}
-	var esc auditoriapg.Escopo
-	for _, adm := range m.Administradoras {
-		if acesso.Permitido(a, acesso.GanchosHistorico, escopoAdministradora(adm.ID)) {
-			esc.Administradoras = append(esc.Administradoras, adm.ID)
-		}
-	}
-	for _, c := range m.Condominios {
-		coberto := slices.Contains(esc.Administradoras, c.Administradora)
-		if !coberto && acesso.Permitido(a, acesso.GanchosHistorico, escopoCondominio(c.Administradora, c.ID)) {
-			esc.Condominios = append(esc.Condominios, acesso.EscopoCondominio(c.Administradora, c.ID).ID)
-		}
-	}
-	return esc
-}
-
-func podeVerProtocolo(a acesso.Acesso, l auditoria.Linha) bool {
-	alvo := escopoSuperlogica
-	switch {
-	case l.CondominioID != "":
-		alvo = escopoCondominio(l.AdministradoraID, l.CondominioID)
-	case l.AdministradoraID != "":
-		alvo = escopoAdministradora(l.AdministradoraID)
-	}
-	return acesso.Permitido(a, acesso.ConversasVer, alvo)
-}
-
-func visaoDaLinha(l auditoria.Linha, comProtocolo bool) linhaDoHistorico {
+func visaoDaLinha(l auditoria.Linha, _ bool) linhaDoHistorico {
 	v := linhaDoHistorico{
 		ID: l.ID, CriadoEm: l.CriadoEm, Origem: l.Origem, Evento: l.Evento, Gancho: l.Gancho,
 		RegraID: l.RegraID, RegraVersao: l.RegraVersao, Decisao: l.Decisao, Motivo: l.Motivo,
-		AdministradoraID: l.AdministradoraID, CondominioID: l.CondominioID, SessaoID: l.SessaoID,
-		UsuarioID: l.UsuarioID, Tela: l.Tela, Ferramenta: l.Ferramenta, Quantidade: l.Quantidade,
-	}
-	if comProtocolo {
-		v.Protocolo = l.Protocolo
+		AdministradoraID: l.AdministradoraID, CondominioID: l.CondominioID,
+		Tela: l.Tela, Ferramenta: l.Ferramenta, Quantidade: l.Quantidade,
 	}
 	return v
 }

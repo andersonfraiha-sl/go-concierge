@@ -17,7 +17,6 @@ import (
 	"go-concierge/internal/harness/ganchos/auditoria"
 	"go-concierge/internal/harness/memoria"
 	"go-concierge/internal/harness/pedidos"
-	"go-concierge/internal/identidade"
 )
 
 func TestMemoriasHTTPRespeitamCanalERecortes(t *testing.T) {
@@ -65,10 +64,6 @@ func TestMemoriasHTTPRespeitamCanalERecortes(t *testing.T) {
 	}
 	if _, err := store.Listar(ctx, r.CompanyID); !errors.Is(err, atende.ErrEscopoSessao) {
 		t.Fatalf("listagem runtime: %v", err)
-	}
-	ctxAdmin := identidade.ComUsuario(t.Context(), "gestor")
-	if _, err := store.Listar(ctxAdmin, r.CompanyID); !errors.Is(err, atende.ErrEscopoSessao) {
-		t.Fatalf("principal administrativo sem prova: %v", err)
 	}
 }
 

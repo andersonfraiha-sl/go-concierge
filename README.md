@@ -26,7 +26,7 @@
 
 ## Sumário
 
-[Problema e solução](#problema-e-solução) · [Arquitetura](#arquitetura) · [Um turno](#um-turno) · [Rodar local](#rodar-local) · [Testes e CI](#testes-e-ci) · [Estrutura de pastas](#estrutura-de-pastas) · [Acesso e papéis](#acesso-e-papéis) · [Ganchos](#ganchos) · [Logs e erros](#logs-e-erros) · [Endpoints](#endpoints) · [Legado](#legado) · [Docs](#docs)
+[Problema e solução](#problema-e-solução) · [Arquitetura](#arquitetura) · [Um turno](#um-turno) · [Rodar local](#rodar-local) · [Testes e CI](#testes-e-ci) · [Estrutura de pastas](#estrutura-de-pastas) · [Acesso ao Studio](#acesso-ao-studio) · [Ganchos](#ganchos) · [Logs e erros](#logs-e-erros) · [Endpoints](#endpoints) · [Legado](#legado) · [Docs](#docs)
 
 ## Problema e solução
 
@@ -193,11 +193,20 @@ O monorepo possui três aplicações: **Backdoor** em `http://127.0.0.1:8091/stu
 Pré-requisitos: Docker e Git Bash. Go e Node rodam em contêiner (`golang:1.27-trixie`, `node:26.13-trixie-slim`).
 
 ```bash
-cp .env.example .env                   # AUTH_MODE=dev e DATABASE_URL já vêm prontos
+cp .env.example .env                   # configuração local de exemplo
 ./build.sh --run                       # Concierge 8090, Backdoor 8091 e Console 8092
 ```
 
 Abre em `http://127.0.0.1:8091/studio/`. O `--run` constrói e inicia as três aplicações e a infraestrutura pelo Compose. Migrations rodam no boot com `AMBIENTE` vazio ou `dev` (`-migrar=false` desliga).
+
+O comando `./build.sh --run` fornece automaticamente uma chave temporária aos três serviços para as consultas a dados do atendimento. Para executar o Compose diretamente ou iniciar as aplicações em separado, configure o mesmo valor de `CONSOLE_DADOS_CHAVE` nos três serviços (mínimo de 32 caracteres). O Console e o Backdoor enviam a chave nas chamadas de backend ao Concierge. Para conferir o repasse, com `NEXUS_COMPANY_ID` configurado e os serviços iniciados:
+
+```bash
+curl -fsS -o /dev/null -w 'Console: %{http_code}\n' http://127.0.0.1:8092/api/atende/config
+curl -fsS -o /dev/null -w 'Backdoor: %{http_code}\n' http://127.0.0.1:8091/api/atende/config
+```
+
+Ambas devem responder 200. Em outra sessão, reutilize a mesma chave ao recriar os serviços; para ambientes persistentes, forneça-a pelo mecanismo de segredos do ambiente. Sem chave, o acesso a dados continua disponível quando o peer do Concierge é loopback real, mas não entre containers. A edição do Studio não depende dessa chave.
 
 Para rodar a stack inteira pelo Compose (`docker compose up -d --build`), preencha `NEXUS_COMPANY_ID` com a empresa real e explícita antes do primeiro boot. O Compose usa o banco `concierge_v2` e o volume novo `pgdata_v2`; em dev, cadastra o canal Atende e semeia as ativações do catálogo uma vez. Também são exigidas as credenciais e identificações ATENDE indicadas em `.env.example`. O volume legado não é tocado. `docker compose down -v` pode ser usado manualmente para reiniciar o banco local do zero; o `up` não apaga dados.
 
@@ -250,7 +259,7 @@ find okf -type d -exec setfacl -m d:u:10001:rwx {} +
 | Grupo | Variáveis |
 |---|---|
 | Banco | `DATABASE_URL` (obrigatória) |
-| Acesso | `AUTH_MODE`, `AUTH_DEV_USUARIO`, `ACESSO_ADMIN_INICIAL`, `ADMINISTRADORA_ID`, `AMBIENTE` |
+| Ambiente | `AMBIENTE` |
 | Modelo | `LLM_MODE` (`vertex`, padrão, \| `gemini` \| `openrouter` \| `luna` \| `local` \| `mock`), `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `LLM_LUNA_OPENAI_URL`, `LLM_LUNA_GATEWAY_TOKEN`, `LLM_LUNA_MODEL`, `MODEL_EXTRACT`, `MODEL_PLANNER`, `MODEL_COMPOSE`, `MODEL_CHEAP`, `MODEL_COPILOTO` |
 | Gruvi | `GRUVI_BFF_URL`, `GRUVI_COMPANY_ID` |
 | Ganchos | `GANCHOS_SEGREDO_EXPORTACAO` (HMAC da exportação; fora de dev é obrigatório) |
@@ -302,7 +311,6 @@ Os módulos harness/core continuam no mesmo processo. O runtime consome dados po
 | `internal/core/dados` | API privada, clientes HTTP, autorização, consultas e transações |
 | `internal/core/dados/postgres` | persistência por domínio |
 | `internal/harness/ganchos` | eventos, fixos, regras, PII, auditoria |
-| `internal/acesso` | papéis, permissões, escopos |
 | `internal/harness/memoria` | fatos por contato e contratos, sem banco |
 | `internal/harness/configuracao` | modelos e regras puras da configuração de conteúdo |
 | `internal/core/catalogo/arquivos` | pasta de agente: carga, herança, fronteira, projeção, conhecimento OKF |
@@ -389,28 +397,11 @@ Para produção, a configuração e a injeção da service account precisam ser 
 
 </details>
 
-## Acesso e papéis
+## Acesso ao Studio
 
-Toda rota `/api/*`, o emulador e o repasse `/mcp/` exigem usuário. Fora: webhook real (HMAC), `/healthz`, `/readyz` e estáticos. Sem usuário: 401. Sem permissão no alvo: 403.
+Quem alcança o Backdoor pode abrir o Studio e editar o catálogo global, inclusive a política de memória. As operações sobre condomínios, pedidos e sessões usam os identificadores de negócio da requisição. O webhook do ATENDE e as integrações de serviço usam seus próprios contratos de autenticação.
 
-| Papel | Herda de | Acrescenta |
-|---|---|---|
-| `operador_administradora` | | ver skills, conversas, pedidos e memória; atender conversas |
-| `gestor_administradora` | operador | habilitar condomínios, editar textos, editar pedidos, esquecer memória, histórico dos ganchos |
-| `construtor_superlogica` | gestor | editar fluxo, criar e excluir skills, ferramentas, condomínios, `studio.avancado`, editar ganchos |
-| `admin_superlogica` | construtor | editar administradoras e usuários |
-
-O papel vale no escopo atribuído (Superlógica, administradora ou condomínio). Atribuição num condomínio cai se ele mudar de administradora. Uma administradora pode receber concessão de `studio.avancado` pra um papel menor, só dentro dela.
-
-| Env | Efeito |
-|---|---|
-| `AUTH_MODE=dev` | usuário vem de `X-Dev-Usuario` ou, sem ele, de `AUTH_DEV_USUARIO`. Boot garante somente `admin-superlogica` e sua atribuição global `admin_superlogica`; outros IDs do cabeçalho precisam já estar em `users` e `role_assignments`. Boot recusa com `AMBIENTE` fora de vazio ou `dev` |
-| `AUTH_MODE=proxy` | usuário é o e-mail de `X-Authenticated-User-Email`, injetado pelo proxy de identidade (Oathkeeper) depois de validar o JWT. O e-mail, sem espaços e em minúsculas, é o id em `usuarios`. Cabeçalho ausente, vazio, repetido ou que não seja um e-mail dá 401; e-mail sem cadastro também. `X-Dev-Usuario` é ignorado e os usuários semeados de dev seguem recusados. Aceito em qualquer `AMBIENTE`, mas só é seguro se nada chega ao serviço sem passar pelo proxy (NetworkPolicy; ver `docs/deploy/idp-nexus.md`) |
-| `ACESSO_ADMIN_INICIAL` | e-mail que o boot garante como `admin_superlogica` no escopo Superlógica, sem repetir se já existe. Vazio não cria nada; valor que não é e-mail derruba o boot. Serve ao primeiro login num ambiente novo |
-| `AUTH_MODE` vazio | API fechada, ainda não há login |
-| `ADMINISTRADORA_ID` | fixa a implantação numa administradora; vazio atende todas. Memória e pedidos pedem `administradora` na query (400 `ADMINISTRADORA_OBRIGATORIA`) |
-
-IDs reservados ao modo `AUTH_MODE=dev`: `admin-superlogica`, `construtor-superlogica`, `gestor-exemplo` (`adm-exemplo`) e `gestor-avancado` (`adm-avancado`, com a concessão criada no boot de dev, nunca por migration). Em banco v2, o boot cria apenas `admin-superlogica`; o cabeçalho `X-Dev-Usuario` e o seletor "Ver como" não cadastram outros usuários.
+Para usar o repasse técnico `/mcp/` do Concierge, configure `MCP_PROXY_CHAVE` com pelo menos 32 caracteres. O cliente envia a chave no cabeçalho `X-Concierge-MCP-Key` e o Bearer do provider em `Authorization`. O Concierge encaminha somente o Bearer. O atendimento acessa o servidor MCP diretamente.
 
 ## Ganchos
 
@@ -455,7 +446,7 @@ Servidor com prazos contra slowloris (cabeçalho 10s, leitura 60s, escrita 70s, 
 |---|---|
 | Público | `POST /webhook/atende` (HMAC), `GET /healthz`, `GET /readyz` |
 | Serviço | `GET /integracao/v1/pacote`, `PUT /integracao/v1/mapeamento`, `PUT /integracao/v1/arquivos`, `GET /integracao/v1/memorias`, `GET\|DELETE /integracao/v1/memoria`, `GET /integracao/v1/pedidos` (chave de serviço, sem usuário) |
-| Studio | `GET /studio/`, `GET /api/eu`, `GET\|POST /api/skills`, `GET\|DELETE /api/skills/{nome}`, `PUT /api/skills/{nome}/textos`, `GET\|PUT /api/skills/{nome}/fluxo`, `POST /api/skills/{nome}/duplicar` |
+| Studio | `GET /studio/`, `GET\|POST /api/skills`, `GET\|DELETE /api/skills/{nome}`, `PUT /api/skills/{nome}/textos`, `GET\|PUT /api/skills/{nome}/fluxo`, `POST /api/skills/{nome}/duplicar` |
 | Copiloto | `GET /api/copiloto/estado`, `POST /api/copiloto` |
 | Agentes OKF | `GET\|POST /api/agentes`, `GET\|DELETE /api/agente`, `PUT /api/agente/config`, `POST /api/agente/recursos`, `POST /api/agentes/importar`, `GET /api/agentes/exportar`, `POST /api/agentes/mover` (410), `GET\|PUT\|DELETE /api/arquivo`, `GET /api/arquivo/modelo`, `GET /api/projecao`, `GET /api/anatomia` |
 | Nexus | `GET /api/nexus/recursos`, `PUT\|DELETE /api/nexus/recurso` |

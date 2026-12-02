@@ -24,7 +24,6 @@ import (
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/auditoria"
 	"go-concierge/internal/harness/pedidos"
-	"go-concierge/internal/identidade"
 )
 
 type contarGravacaoHTTP struct {
@@ -66,7 +65,7 @@ func TestAuditorDoMainUsaHTTPNoRuntime(t *testing.T) {
 	if contagem.chamadas.Load() != 1 {
 		t.Fatalf("gravações HTTP do runtime = %d", contagem.chamadas.Load())
 	}
-	auditor.Gravar(identidade.ComUsuario(t.Context(), "gestor"), []auditoria.Linha{linha})
+	auditor.Gravar(t.Context(), []auditoria.Linha{linha})
 	var n int
 	if err := b.Pool.QueryRow(t.Context(), `SELECT count(*) FROM hook_audit_logs`).Scan(&n); err != nil || n != 1 || contagem.chamadas.Load() != 1 {
 		t.Fatalf("linhas=%d chamadas HTTP=%d erro=%v", n, contagem.chamadas.Load(), err)

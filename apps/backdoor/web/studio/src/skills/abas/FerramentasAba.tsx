@@ -16,7 +16,6 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { Link as RouterLink } from 'react-router';
-import { usePodeEditar } from '@/acesso/eu';
 import {
   chaveDoAgente,
   type Ferramenta,
@@ -52,7 +51,6 @@ function semDuplicadosDoFluxo(recursos: readonly RecursoDeclarado[]): RecursoDec
 
 export function FerramentasAba({ caminho }: Props): ReactNode {
   const agente = useAgente(caminho);
-  const editavel = usePodeEditar('ferramentas.editar');
   const vincular = useVincularFerramenta(caminho);
   const recursos = semDuplicadosDoFluxo(agente.data?.recursos ?? []);
 
@@ -63,12 +61,10 @@ export function FerramentasAba({ caminho }: Props): ReactNode {
           titulo="Ferramentas"
           ajuda="Sistemas que a skill pode usar. As que só consultam você liga aqui; as que gravam entram por um passo do Fluxo."
           acao={
-            editavel && (
-              <BotaoAdicionarFerramenta
-                jaLigadas={recursos.map((recurso) => recurso.nome)}
-                onEscolher={(nome) => void vincular(nome, true)}
-              />
-            )
+            <BotaoAdicionarFerramenta
+              jaLigadas={recursos.map((recurso) => recurso.nome)}
+              onEscolher={(nome) => void vincular(nome, true)}
+            />
           }
         >
           <EstadoDasFerramentas agente={agente} semRecursos={recursos.length === 0} />
@@ -77,7 +73,6 @@ export function FerramentasAba({ caminho }: Props): ReactNode {
               <LinhaDeFerramenta
                 key={recurso.nome}
                 recurso={recurso}
-                editavel={editavel}
                 onDesligar={() => void vincular(recurso.nome, false)}
               />
             ))}
@@ -251,9 +246,9 @@ function BotaoAdicionarFerramenta({ jaLigadas, onEscolher }: BotaoProps): ReactN
   );
 }
 
-type LinhaProps = { recurso: RecursoDeclarado; editavel: boolean; onDesligar: () => void };
+type LinhaProps = { recurso: RecursoDeclarado; onDesligar: () => void };
 
-function LinhaDeFerramenta({ recurso, editavel, onDesligar }: LinhaProps): ReactNode {
+function LinhaDeFerramenta({ recurso, onDesligar }: LinhaProps): ReactNode {
   const pendente = !recurso.ok;
   return (
     <Paper
@@ -268,7 +263,7 @@ function LinhaDeFerramenta({ recurso, editavel, onDesligar }: LinhaProps): React
         bgcolor: pendente ? TOKENS_DA_SKILL.pendenciaFundo : undefined,
       }}
     >
-      <TextosDaFerramenta recurso={recurso} editavel={editavel} />
+      <TextosDaFerramenta recurso={recurso} />
       {vemDoFluxo(recurso) ? (
         <TipoDeFerramenta
           rotulo="Usada no fluxo"
@@ -278,7 +273,6 @@ function LinhaDeFerramenta({ recurso, editavel, onDesligar }: LinhaProps): React
       ) : (
         <Switch
           checked
-          disabled={!editavel}
           onChange={onDesligar}
           slotProps={{ input: { 'aria-label': `Usar ${recurso.nome}` } }}
         />
@@ -315,7 +309,7 @@ function TipoDeFerramenta({
   );
 }
 
-function TextosDaFerramenta({ recurso, editavel }: Omit<LinhaProps, 'onDesligar'>): ReactNode {
+function TextosDaFerramenta({ recurso }: Omit<LinhaProps, 'onDesligar'>): ReactNode {
   const write = recurso.recurso?.write ?? false;
   return (
     <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -332,7 +326,7 @@ function TextosDaFerramenta({ recurso, editavel }: Omit<LinhaProps, 'onDesligar'
             <TipoDeFerramenta rotulo="Só consulta" bgcolor="background.tint" color="primary.main" />
           ))}
       </Box>
-      {editavel && recurso.recurso && (
+      {recurso.recurso && (
         <Typography variant="caption" color="textSecondary">
           {recurso.recurso.description}
         </Typography>

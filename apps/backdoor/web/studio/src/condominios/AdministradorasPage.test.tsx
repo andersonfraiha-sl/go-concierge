@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { AdministradorasPage } from './AdministradorasPage';
-import { construtor, estadoFalso, rotasBase } from './estadoFalso';
+import { estadoFalso, rotasBase } from './estadoFalso';
 
 describe('AdministradorasPage', () => {
   it('showsAdministradorasForm', async () => {
-    responderCom(rotasBase(construtor));
+    responderCom(rotasBase());
     renderComProvedores(<AdministradorasPage />);
 
     expect(
@@ -21,7 +21,7 @@ describe('AdministradorasPage', () => {
     const comVazia = structuredClone(estadoFalso);
     comVazia.administradoras.push({ id: 'adm-vazia', nome: 'Administradora Vazia' });
     responderCom({
-      ...rotasBase(construtor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(comVazia),
       'DELETE /api/admin/administradora': (req) => {
         removida = new URL(req.url).searchParams.get('id') ?? '';
@@ -44,7 +44,7 @@ describe('AdministradorasPage', () => {
   });
 
   it('blocksRemovingAdministradoraWithCondominios', async () => {
-    responderCom(rotasBase(construtor));
+    responderCom(rotasBase());
     renderComProvedores(<AdministradorasPage />);
 
     expect(

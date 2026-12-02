@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/copiloto"
 	administracaollm "go-concierge/internal/core/administracao/llm"
 	okf "go-concierge/internal/core/catalogo/arquivos"
@@ -62,37 +61,18 @@ func servidorDoCopiloto(t *testing.T, falso *copilotoFalso) *servidor {
 		s.copiloto = falso.responder
 	}
 	s.limiteCopiloto = novoLimiteDoCopiloto(time.Now)
-	s.acessos = acessosFake{atribuicoes: usuariosDoCopiloto(), mapeamento: s.admin}
-	s.autenticador = autenticadorDev{} // sem padrão: teste que esquece X-Dev-Usuario leva 401
-	s.authMode = authModeDev
+	s.implantacao.AdministradoraFixa = "adm-exemplo"
 	return s
-}
-
-// usuariosDoCopiloto: o construtor na Superlógica e o gestor da adm-exemplo (a do Vila Verde).
-func usuariosDoCopiloto() map[string][]acesso.Atribuicao {
-	return map[string][]acesso.Atribuicao{
-		"construtor": {{PapelID: "construtor_superlogica", Escopo: acesso.Escopo{Tipo: acesso.TipoSuperlogica}}},
-		"gestor":     naAdministradora("gestor_administradora", "adm-exemplo"),
-	}
-}
-
-func acessoDoCopiloto(t *testing.T, s *servidor, usuario string) acesso.Acesso {
-	t.Helper()
-	a, err := s.acessos.Carregar(t.Context(), usuario, s.implantacao)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
 }
 
 func handlerDoCopiloto(s *servidor) http.Handler {
 	return s.rotear(nil)
 }
 
-func perguntar(t *testing.T, h http.Handler, usuario string, ctx copiloto.Contexto) (int, respostaDoCopiloto) {
+func perguntar(t *testing.T, h http.Handler, ctx copiloto.Contexto) (int, respostaDoCopiloto) {
 	t.Helper()
 	corpo := corpoJSON(t, map[string]any{"mensagem": "Faça isso", "historico": []any{}, "contexto": ctx})
-	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo), cabecalhos: map[string]string{"X-Dev-Usuario": usuario}})
+	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo)})
 	var resp respostaDoCopiloto
 	if w.Code == http.StatusOK {
 		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
@@ -104,9 +84,9 @@ func perguntar(t *testing.T, h http.Handler, usuario string, ctx copiloto.Contex
 
 func ligado() *bool { v := true; return &v }
 
-func estadoPara(t *testing.T, h http.Handler, usuario string) estadoDoCopiloto {
+func estadoPara(t *testing.T, h http.Handler) estadoDoCopiloto {
 	t.Helper()
-	w := chamar(t, h, pedido{metodo: "GET", caminho: "/api/copiloto/estado", cabecalhos: map[string]string{"X-Dev-Usuario": usuario}})
+	w := chamar(t, h, pedido{metodo: "GET", caminho: "/api/copiloto/estado"})
 	var estado estadoDoCopiloto
 	if err := json.Unmarshal(w.Body.Bytes(), &estado); err != nil {
 		t.Fatalf("%d %s: %v", w.Code, w.Body.String(), err)
@@ -117,12 +97,12 @@ func estadoPara(t *testing.T, h http.Handler, usuario string) estadoDoCopiloto {
 func TestCopilotoIndisponivel(t *testing.T) {
 	h := handlerDoCopiloto(servidorDoCopiloto(t, nil))
 
-	estado := estadoPara(t, h, "construtor")
+	estado := estadoPara(t, h)
 	if estado.Disponivel {
 		t.Fatal("sem provedor o Copiloto não está disponível")
 	}
 	corpo := corpoJSON(t, map[string]any{"mensagem": "Oi", "contexto": copiloto.Contexto{Tela: copiloto.TelaSkills}})
-	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo), cabecalhos: map[string]string{"X-Dev-Usuario": "construtor"}})
+	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo)})
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d", w.Code)
 	}
@@ -135,7 +115,7 @@ func TestCopilotoIndisponivel(t *testing.T) {
 
 func TestCopilotoDisponivel(t *testing.T) {
 	h := handlerDoCopiloto(servidorDoCopiloto(t, &copilotoFalso{}))
-	estado := estadoPara(t, h, "construtor")
+	estado := estadoPara(t, h)
 	if !estado.Disponivel {
 		t.Fatal("com provedor o Copiloto está disponível")
 	}
@@ -147,7 +127,7 @@ func TestCopilotoDevolvePropostasDaTela(t *testing.T) {
 	}}}
 	h := handlerDoCopiloto(servidorDoCopiloto(t, falso))
 
-	status, resp := perguntar(t, h, "gestor", copiloto.Contexto{Tela: copiloto.TelaCondominio, Condominio: "vila-verde"})
+	status, resp := perguntar(t, h, copiloto.Contexto{Tela: copiloto.TelaCondominio, Condominio: "vila-verde"})
 	if status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
@@ -163,7 +143,7 @@ func TestCopilotoDevolvePropostasDaTela(t *testing.T) {
 	}
 }
 
-func TestCopilotoNaoPropoeAlemDoPapel(t *testing.T) {
+func TestCopilotoRecusaOperacoesInvalidas(t *testing.T) {
 	casos := []struct {
 		nome        string
 		tela        copiloto.Contexto
@@ -180,16 +160,16 @@ func TestCopilotoNaoPropoeAlemDoPapel(t *testing.T) {
 			querMotivos: []string{"Esta tela não faz isso.", "Esta operação está indisponível."},
 		},
 		{
-			nome:        "a tela aceita e so o papel recusa",
+			nome:        "a tela aceita mas o fluxo e invalido",
 			tela:        copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "liberacao-visitante"},
 			ops:         []copiloto.Operacao{{Tipo: copiloto.TrocarFluxo, Skill: "liberacao-visitante", Fluxo: &okf.Fluxo{}}},
-			querMotivos: []string{"Você não tem permissão para isso."},
+			querMotivos: []string{"A proposta deixa o fluxo com erro: O fluxo precisa terminar com um Responder."},
 		},
 	}
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
 			falso := &copilotoFalso{ops: c.ops}
-			status, resp := perguntar(t, handlerDoCopiloto(servidorDoCopiloto(t, falso)), "gestor", c.tela)
+			status, resp := perguntar(t, handlerDoCopiloto(servidorDoCopiloto(t, falso)), c.tela)
 			if status != http.StatusOK || len(resp.Propostas) != 0 {
 				t.Fatalf("status = %d, resposta = %+v", status, resp)
 			}
@@ -242,7 +222,7 @@ func TestCopilotoSoPropoeParaOItemAberto(t *testing.T) {
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
 			falso := &copilotoFalso{ops: []copiloto.Operacao{c.certa, c.outra}}
-			status, resp := perguntar(t, handlerDoCopiloto(servidorDoCopiloto(t, falso)), "construtor", c.tela)
+			status, resp := perguntar(t, handlerDoCopiloto(servidorDoCopiloto(t, falso)), c.tela)
 			if status != http.StatusOK {
 				t.Fatalf("status = %d", status)
 			}
@@ -272,7 +252,7 @@ func TestCopilotoRecusaFluxoComErro(t *testing.T) {
 	}}
 	s.copiloto = falso.responder
 
-	status, resp := perguntar(t, handlerDoCopiloto(s), "construtor", copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "liberacao-visitante"})
+	status, resp := perguntar(t, handlerDoCopiloto(s), copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "liberacao-visitante"})
 	if status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
@@ -289,7 +269,7 @@ func TestCopilotoMandaContextoDoServidor(t *testing.T) {
 	falso := &copilotoFalso{}
 	h := handlerDoCopiloto(servidorDoCopiloto(t, falso))
 
-	status, _ := perguntar(t, h, "construtor", copiloto.Contexto{Tela: copiloto.TelaSkill, Skill: "liberacao-visitante"})
+	status, _ := perguntar(t, h, copiloto.Contexto{Tela: copiloto.TelaSkill, Skill: "liberacao-visitante"})
 	if status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
@@ -321,7 +301,7 @@ func TestCopilotoRecusaMensagemVazia(t *testing.T) {
 	}
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
-			w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpoJSON(t, c.corpo)), cabecalhos: map[string]string{"X-Dev-Usuario": "construtor"}})
+			w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpoJSON(t, c.corpo))})
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d %s", w.Code, w.Body.String())
 			}
@@ -337,43 +317,20 @@ func TestCopilotoRecusaMensagemVazia(t *testing.T) {
 func TestCopilotoDemorou(t *testing.T) {
 	falso := &copilotoFalso{err: context.DeadlineExceeded}
 	h := handlerDoCopiloto(servidorDoCopiloto(t, falso))
-	status, _ := perguntar(t, h, "construtor", copiloto.Contexto{Tela: copiloto.TelaSkills})
+	status, _ := perguntar(t, h, copiloto.Contexto{Tela: copiloto.TelaSkills})
 	if status != http.StatusGatewayTimeout {
 		t.Fatalf("status = %d", status)
 	}
 }
 
-func TestQuemDoCopiloto(t *testing.T) {
-	s := servidorDoCopiloto(t, nil)
-	casos := []struct {
-		nome, usuario, recorte string
-		querAdm                string
-		querFluxo              bool
-	}{
-		{"construtor sem recorte", "construtor", "", "", true},
-		{"superlogica nao vira gestor no recorte", "construtor", "adm-exemplo", "", true},
-		{"gestor preso ao recorte", "gestor", "adm-exemplo", "adm-exemplo", false},
-	}
-	for _, c := range casos {
-		t.Run(c.nome, func(t *testing.T) {
-			quem := quemDoCopiloto(acessoDoCopiloto(t, s, c.usuario), c.recorte)
-			temFluxo := slices.Contains(quem.Permissoes, string(acesso.SkillsEditarFluxo))
-			if quem.Administradora != c.querAdm || temFluxo != c.querFluxo {
-				t.Fatalf("quem = %+v", quem)
-			}
-		})
-	}
-}
-
-func TestCopilotoIgnoraCabecalhoDePapel(t *testing.T) {
+func TestCopilotoEnviaContextoDaEmpresa(t *testing.T) {
 	falso := &copilotoFalso{}
 	s := servidorDoCopiloto(t, falso)
 	var registro bytes.Buffer
 	s.log = log.New(&registro, "", 0)
 	h := handlerDoCopiloto(s)
 	corpo := corpoJSON(t, map[string]any{"mensagem": "Resuma", "historico": []any{}, "contexto": copiloto.Contexto{Tela: copiloto.TelaCondominios}})
-	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo),
-		cabecalhos: map[string]string{"X-Dev-Usuario": "gestor", "X-Studio-Papel": "construtor"}})
+	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo)})
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d %s", w.Code, w.Body.String())
@@ -381,36 +338,31 @@ func TestCopilotoIgnoraCabecalhoDePapel(t *testing.T) {
 	if !strings.Contains(falso.recebeu.Contexto, "Vila Verde") || strings.Contains(falso.recebeu.Contexto, "Solar") {
 		t.Fatalf("contexto fora do recorte do gestor: %q", falso.recebeu.Contexto)
 	}
-	doGestor := operacoesPermitidas(copiloto.TelaCondominios, quemDoCopiloto(acessoDoCopiloto(t, s, "gestor"), "adm-exemplo"))
-	for _, op := range falso.recebeu.Operacoes {
-		if !slices.Contains(doGestor, op) {
-			t.Fatalf("o modelo recebeu %s, que o gestor não faz", op)
-		}
+	if !slices.Equal(falso.recebeu.Operacoes, copiloto.OperacoesDaTela(copiloto.TelaCondominios)) {
+		t.Fatalf("operações = %v", falso.recebeu.Operacoes)
 	}
-	if !strings.Contains(registro.String(), `"usuario_id":"gestor"`) || strings.Contains(registro.String(), "construtor") {
+	if strings.Contains(registro.String(), "gestor") || strings.Contains(registro.String(), "construtor") {
 		t.Fatalf("log = %s", registro.String())
 	}
 }
 
-// a TelaFluxo aceita TrocarFluxo, que só o construtor tem: o cabeçalho forjado não o dá ao gestor.
-func TestCopilotoNaoDaOperacaoDeConstrutorAoPapelForjado(t *testing.T) {
+func TestCopilotoRecusaFluxoInvalido(t *testing.T) {
 	falso := &copilotoFalso{ops: []copiloto.Operacao{{Tipo: copiloto.TrocarFluxo, Skill: "liberacao-visitante", Fluxo: &okf.Fluxo{}}}}
 	h := handlerDoCopiloto(servidorDoCopiloto(t, falso))
 	corpo := corpoJSON(t, map[string]any{"mensagem": "Mude o fluxo", "contexto": copiloto.Contexto{Tela: copiloto.TelaFluxo, Skill: "liberacao-visitante"}})
-	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo),
-		cabecalhos: map[string]string{"X-Dev-Usuario": "gestor", "X-Studio-Papel": "construtor"}})
+	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo)})
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d %s", w.Code, w.Body.String())
 	}
-	if slices.Contains(falso.recebeu.Operacoes, copiloto.TrocarFluxo) {
-		t.Fatalf("o modelo recebeu TrocarFluxo: %v", falso.recebeu.Operacoes)
+	if !slices.Contains(falso.recebeu.Operacoes, copiloto.TrocarFluxo) {
+		t.Fatalf("o modelo não recebeu TrocarFluxo: %v", falso.recebeu.Operacoes)
 	}
 	var resp respostaDoCopiloto
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Propostas) != 0 || len(resp.Recusas) != 1 || resp.Recusas[0].Motivo != "Você não tem permissão para isso." {
+	if len(resp.Propostas) != 0 || len(resp.Recusas) != 1 || resp.Recusas[0].Motivo != "A proposta deixa o fluxo com erro: O fluxo precisa terminar com um Responder." {
 		t.Fatalf("resposta = %+v", resp)
 	}
 }
@@ -419,38 +371,13 @@ func TestCopilotoRecusaAdministradoraDeOutro(t *testing.T) {
 	falso := &copilotoFalso{}
 	h := handlerDoCopiloto(servidorDoCopiloto(t, falso))
 	corpo := corpoJSON(t, map[string]any{"mensagem": "Resuma", "contexto": copiloto.Contexto{Tela: copiloto.TelaCondominios}})
-	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto?administradora=adm-outra", corpo: texto(corpo),
-		cabecalhos: map[string]string{"X-Dev-Usuario": "gestor"}})
+	w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto?administradora=adm-outra", corpo: texto(corpo)})
 
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "SEM_PERMISSAO") {
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "FORA_DA_IMPLANTACAO") {
 		t.Fatalf("status = %d %s", w.Code, w.Body.String())
 	}
 	if falso.recebeu.Contexto != "" {
 		t.Fatal("o modelo foi chamado com a administradora de outro")
-	}
-}
-
-func TestCopilotoLimitaPorUsuarioDoAcesso(t *testing.T) {
-	s := servidorDoCopiloto(t, &copilotoFalso{})
-	agora := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	s.limiteCopiloto = novoLimiteDoCopiloto(func() time.Time { return agora })
-	h := handlerDoCopiloto(s)
-	pedir := func(usuario string) int {
-		corpo := corpoJSON(t, map[string]any{"mensagem": "oi", "contexto": copiloto.Contexto{Tela: copiloto.TelaSkills}})
-		return chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo),
-			cabecalhos: map[string]string{"X-Dev-Usuario": usuario, "X-Studio-Papel": "construtor"}}).Code
-	}
-
-	for i := range chamadasPorMinutoCopiloto {
-		if code := pedir("gestor"); code != http.StatusOK {
-			t.Fatalf("chamada %d do gestor: status = %d", i+1, code)
-		}
-	}
-	if code := pedir("gestor"); code != http.StatusTooManyRequests {
-		t.Fatalf("gestor sem ficha: status = %d", code)
-	}
-	if code := pedir("construtor"); code != http.StatusOK {
-		t.Fatalf("o balde é do usuário, não do papel do cabeçalho: status = %d", code)
 	}
 }
 
@@ -496,7 +423,7 @@ func TestCopilotoCortaHistoricoAntesDoModelo(t *testing.T) {
 		historico[i] = administracaollm.MensagemDoCopiloto{Papel: "pessoa", Texto: strings.Repeat("a", 4000)}
 	}
 	corpo := corpoJSON(t, map[string]any{"mensagem": "oi", "historico": historico, "contexto": copiloto.Contexto{Tela: copiloto.TelaSkills}})
-	if w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo), cabecalhos: map[string]string{"X-Dev-Usuario": "construtor"}}); w.Code != http.StatusOK {
+	if w := chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo)}); w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
 	}
 	if len(falso.recebeu.Historico) != 5 {
@@ -516,16 +443,15 @@ func TestCopilotoTruncaArquivoDoAvancado(t *testing.T) {
 	}
 	h := handlerDoCopiloto(s)
 	casos := []struct {
-		nome, usuario, caminho string
-		querTem, querSem       []string
+		nome, caminho    string
+		querTem, querSem []string
 	}{
-		{"corta o arquivo grande", "construtor", "knowledge/grande.md", []string{"arquivo truncado"}, []string{"FIM"}},
-		{"manda o arquivo pequeno inteiro", "construtor", "knowledge/pequeno.md", []string{"curto"}, []string{"arquivo truncado"}},
-		{"sem acesso ao Avançado não manda o arquivo", "gestor", "knowledge/pequeno.md", nil, []string{"curto"}},
+		{"corta o arquivo grande", "knowledge/grande.md", []string{"arquivo truncado"}, []string{"FIM"}},
+		{"manda o arquivo pequeno inteiro", "knowledge/pequeno.md", []string{"curto"}, []string{"arquivo truncado"}},
 	}
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
-			status, _ := perguntar(t, h, c.usuario, copiloto.Contexto{Tela: copiloto.TelaAvancado, Agente: "agentes/concierge", Caminho: c.caminho})
+			status, _ := perguntar(t, h, copiloto.Contexto{Tela: copiloto.TelaAvancado, Agente: "agentes/concierge", Caminho: c.caminho})
 			if status != http.StatusOK {
 				t.Fatalf("status = %d", status)
 			}
@@ -562,10 +488,10 @@ func (p *copilotoPreso) responder(ctx context.Context, _ administracaollm.Pedido
 	return administracaollm.RespostaDoModelo{Mensagem: "Pronto."}, nil
 }
 
-func pedirAoCopiloto(t *testing.T, h http.Handler, usuario string) *httptest.ResponseRecorder {
+func pedirAoCopiloto(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 	t.Helper()
 	corpo := corpoJSON(t, map[string]any{"mensagem": "oi", "contexto": copiloto.Contexto{Tela: copiloto.TelaSkills}})
-	return chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo), cabecalhos: map[string]string{"X-Dev-Usuario": usuario}})
+	return chamar(t, h, pedido{metodo: "POST", caminho: "/api/copiloto", corpo: texto(corpo)})
 }
 
 func TestCopilotoLimitaChamadasSimultaneas(t *testing.T) {
@@ -577,10 +503,10 @@ func TestCopilotoLimitaChamadasSimultaneas(t *testing.T) {
 
 	var espera sync.WaitGroup
 	for range chamadasSimultaneasCopiloto {
-		espera.Go(func() { pedirAoCopiloto(t, h, "construtor") })
+		espera.Go(func() { pedirAoCopiloto(t, h) })
 		<-preso.entrou
 	}
-	w := pedirAoCopiloto(t, h, "gestor")
+	w := pedirAoCopiloto(t, h)
 	close(preso.soltar)
 	espera.Wait()
 
@@ -592,83 +518,53 @@ func TestCopilotoLimitaChamadasSimultaneas(t *testing.T) {
 		t.Fatal(err)
 	}
 	exigirErro(t, erro, "COPILOTO_OCUPADO")
-	if w := pedirAoCopiloto(t, h, "gestor"); w.Code != http.StatusOK {
+	if w := pedirAoCopiloto(t, h); w.Code != http.StatusOK {
 		t.Fatalf("vagas liberadas: status = %d", w.Code)
 	}
 }
 
-func TestCopilotoLimitaChamadasPorUsuario(t *testing.T) {
+func TestCopilotoLimitaChamadasGlobalmente(t *testing.T) {
 	s := servidorDoCopiloto(t, &copilotoFalso{})
 	agora := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	s.limiteCopiloto = novoLimiteDoCopiloto(func() time.Time { return agora })
 	h := handlerDoCopiloto(s)
 
 	for i := range chamadasPorMinutoCopiloto {
-		if w := pedirAoCopiloto(t, h, "construtor"); w.Code != http.StatusOK {
+		if w := pedirAoCopiloto(t, h); w.Code != http.StatusOK {
 			t.Fatalf("chamada %d: status = %d", i+1, w.Code)
 		}
 	}
-	w := pedirAoCopiloto(t, h, "construtor")
+	w := pedirAoCopiloto(t, h)
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "6" {
 		t.Fatalf("11ª chamada: status = %d, Retry-After = %q", w.Code, w.Header().Get("Retry-After"))
 	}
-	if w := pedirAoCopiloto(t, h, "gestor"); w.Code != http.StatusOK {
-		t.Fatalf("outro usuário tem o próprio balde: status = %d", w.Code)
+	if w := pedirAoCopiloto(t, h); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("limite global: status = %d", w.Code)
 	}
 	agora = agora.Add(6 * time.Second)
-	if w := pedirAoCopiloto(t, h, "construtor"); w.Code != http.StatusOK {
+	if w := pedirAoCopiloto(t, h); w.Code != http.StatusOK {
 		t.Fatalf("depois de 6 s volta uma ficha: status = %d", w.Code)
 	}
-	if w := pedirAoCopiloto(t, h, "construtor"); w.Code != http.StatusTooManyRequests {
+	if w := pedirAoCopiloto(t, h); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("só uma ficha voltou: status = %d", w.Code)
 	}
 }
 
-func TestLimiteDoCopilotoTiraBaldesParados(t *testing.T) {
-	inicio := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	agora := inicio
+func TestLimiteDoCopilotoRecuperaFichasAposEspera(t *testing.T) {
+	agora := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	l := novoLimiteDoCopiloto(func() time.Time { return agora })
-	tirar := func(usuario string) {
-		t.Helper()
-		if _, ok := l.tirarFicha(usuario); !ok {
-			t.Fatalf("%s sem ficha às %s", usuario, agora.Sub(inicio))
+	for range chamadasPorMinutoCopiloto {
+		if _, ok := l.tirarFicha(); !ok {
+			t.Fatal("ficha indisponível")
 		}
 	}
-
+	if _, ok := l.tirarFicha(); ok {
+		t.Fatal("limite excedido")
+	}
+	agora = agora.Add(time.Minute)
 	for range chamadasPorMinutoCopiloto {
-		tirar("ana")
-	}
-	tirar("bia")
-	agora = inicio.Add(5 * time.Minute)
-	tirar("caio")
-	if len(l.baldes) != 3 {
-		t.Fatalf("antes da janela: %d baldes, quer 3", len(l.baldes))
-	}
-	agora = inicio.Add(baldeParado)
-	tirar("caio")
-	if len(l.baldes) != 1 {
-		t.Fatalf("depois da janela: %d baldes, quer 1 (só caio)", len(l.baldes))
-	}
-	for range chamadasPorMinutoCopiloto {
-		tirar("ana") // o balde novo de ana está cheio, como estaria o antigo
-	}
-}
-
-func TestLimiteDoCopilotoVarreNoMaximoUmaVezPorMinuto(t *testing.T) {
-	inicio := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	agora := inicio
-	l := novoLimiteDoCopiloto(func() time.Time { return agora })
-	l.tirarFicha("ana")
-	agora = inicio.Add(baldeParado - 30*time.Second)
-	l.tirarFicha("bia") // varre aqui: ana ainda não está parada
-	agora = inicio.Add(baldeParado)
-	l.tirarFicha("bia") // 30 s depois da última varrida: não varre
-	if _, ok := l.baldes["ana"]; !ok {
-		t.Fatal("varreu antes de um minuto")
-	}
-	agora = inicio.Add(baldeParado + 30*time.Second)
-	l.tirarFicha("bia")
-	if _, ok := l.baldes["ana"]; ok {
-		t.Fatal("ana parada há mais de 10 min continuou no mapa")
+		if _, ok := l.tirarFicha(); !ok {
+			t.Fatal("ficha não recuperada")
+		}
 	}
 }

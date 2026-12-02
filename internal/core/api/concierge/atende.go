@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"go-concierge/internal/acesso"
 	atendeapi "go-concierge/internal/core/api/atende"
 	"go-concierge/internal/core/clientes/gruvi"
 	"go-concierge/internal/entrada"
@@ -31,23 +30,23 @@ import (
 
 func (s *servidor) rotasAtende(mux *http.ServeMux) {
 	mux.HandleFunc("POST /webhook/atende", s.webhookAtende) // público: confere o HMAC
-	mux.Handle("POST /emulador/atende/webhook", s.protegida(acesso.StudioAvancado, s.alvoAtendeConsole, s.webhookEmulado))
+	mux.HandleFunc("POST /emulador/atende/webhook", s.comAcessoTecnico(s.webhookEmulado))
 	// a caixa de saída emulada recebe do próprio servidor (o HTTPSender passa pelo usuário
 	// padrão do modo dev)
-	mux.Handle("POST /api/atende/entrega-emulada/validar", s.protegida(acesso.StudioAvancado, s.alvoAtendeConsole, s.validarEntregaEmulada))
+	mux.HandleFunc("POST /api/atende/entrega-emulada/validar", s.comStoresAdministrativos(s.validarEntregaEmulada, capacidadeSessoes))
 	// conversas: a administradora pedida ou, quando há conversa, a gravada nela
-	mux.Handle("GET /api/atende/config", s.protegida(acesso.StudioAvancado, s.alvoAtendeConsole, s.atendeConfig))
-	mux.Handle("GET /api/atende/identidade", s.protegida(acesso.StudioAvancado, s.alvoAtendeIdentidade, s.atendeIdentidade))
-	mux.Handle("GET /api/atende/sessoes", s.protegida(acesso.ConversasVer, s.alvoAdministradoraOuSuperlogica, s.atendeSessoes))
-	mux.Handle("GET /api/atende/sessao", s.protegida(acesso.ConversasVer, s.alvoSessaoDaConsulta, s.atendeSessao))
-	mux.Handle("GET /api/atende/saidas", s.saidasPorEscopo())
-	mux.Handle("DELETE /api/atende/sessao", s.protegida(acesso.ConversasAtender, s.alvoSessaoDaConsulta, s.atendeReiniciar))
-	mux.Handle("GET /api/pedidos", s.protegida(acesso.PedidosVer, s.alvoAdministradora, s.comCatalogoDePedidos((*servidor).pedidosLer)))
-	mux.Handle("GET /api/pedidos/exportar", s.protegida(acesso.PedidosVer, s.alvoAdministradora, s.comCatalogoDePedidos((*servidor).pedidosExportar)))
-	mux.Handle("POST /api/pedidos/acao", s.protegida(acesso.PedidosEditar, s.alvoAcaoDePedido, s.pedidosAcao))
-	mux.Handle("GET /api/memoria", s.protegida(acesso.MemoriaVer, s.alvoAdministradora, s.memoriaLer))
-	mux.Handle("GET /api/memorias", s.protegida(acesso.MemoriaVer, s.alvoAdministradora, s.memoriasListar))
-	mux.Handle("DELETE /api/memoria", s.protegida(acesso.MemoriaEsquecer, s.alvoAdministradora, s.memoriaEsquecer))
+	mux.HandleFunc("GET /api/atende/config", s.comAcessoTecnico(s.atendeConfig))
+	mux.HandleFunc("GET /api/atende/identidade", s.comAcessoTecnico(s.atendeIdentidade))
+	mux.HandleFunc("GET /api/atende/sessoes", s.comStoresAdministrativos(s.atendeSessoes, capacidadeSessoes))
+	mux.HandleFunc("GET /api/atende/sessao", s.comStoresAdministrativos(s.atendeSessao, capacidadeSessoes))
+	mux.HandleFunc("GET /api/atende/saidas", s.comStoresAdministrativos(s.atendeSaidas, capacidadeSessoes))
+	mux.HandleFunc("DELETE /api/atende/sessao", s.comStoresAdministrativos(s.atendeReiniciar, capacidadeSessoes))
+	mux.HandleFunc("GET /api/pedidos", s.comStoresAdministrativos(s.comCatalogoDePedidos((*servidor).pedidosLer), capacidadePedidos))
+	mux.HandleFunc("GET /api/pedidos/exportar", s.comStoresAdministrativos(s.comCatalogoDePedidos((*servidor).pedidosExportar), capacidadePedidos))
+	mux.HandleFunc("POST /api/pedidos/acao", s.comStoresAdministrativos(s.pedidosAcao, capacidadePedidos|capacidadeSessoes))
+	mux.HandleFunc("GET /api/memoria", s.comStoresAdministrativos(s.memoriaLer, capacidadeMemorias))
+	mux.HandleFunc("GET /api/memorias", s.comStoresAdministrativos(s.memoriasListar, capacidadeMemorias))
+	mux.HandleFunc("DELETE /api/memoria", s.comStoresAdministrativos(s.memoriaEsquecer, capacidadeMemorias))
 }
 
 func (s *servidor) validarEntregaEmulada(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +134,7 @@ func (s *servidor) memoriaLer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	m, err := s.memorias.Ler(r.Context(), contato)
+	m, err := s.memoriasDaOperacao(r.Context()).Ler(r.Context(), contato)
 	if err != nil {
 		writeErr(w, 500, err)
 		return
@@ -166,7 +165,7 @@ func (s *servidor) memoriasListar(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	l, err := s.memorias.Listar(r.Context(), adm)
+	l, err := s.memoriasDaOperacao(r.Context()).Listar(r.Context(), adm)
 	if err != nil {
 		writeErr(w, 500, err)
 		return
@@ -365,6 +364,15 @@ func (s *servidor) condominioEmulado(w http.ResponseWriter, r *http.Request, msg
 		writeJSON(w, http.StatusBadRequest, map[string]string{"codigo": "CONDOMINIO_DESCONHECIDO", "error": "condomínio desconhecido: " + id})
 		return false
 	}
+	company, err := s.recorteDeDados(r)
+	if err != nil {
+		responderErroDeAlvo(w, r, err)
+		return false
+	}
+	if !s.implantacao.Permite(c.CompanyID) || company != "" && company != c.CompanyID {
+		writeErr(w, http.StatusForbidden, errors.New("condomínio fora da empresa solicitada"))
+		return false
+	}
 	msg.Tenant, msg.CompanyID = c.Tenant, c.CompanyID
 	return true
 }
@@ -405,7 +413,7 @@ func (s *servidor) atendeConfig(w http.ResponseWriter, r *http.Request) {
 		"nexus_origem":            s.nexus,
 		"modelo_provedor":         s.provedor,
 		"telefone_b2c":            s.atende.TelefoneB2C,
-		"ambiente_dev":            s.authMode == "dev",
+		"ambiente_dev":            ehDesenvolvimento(s.ambiente),
 	})
 }
 
@@ -428,16 +436,29 @@ func (s *servidor) atendeSessoes(w http.ResponseWriter, r *http.Request) {
 // implantação e, com ?administradora=, dessa administradora. Sessão alheia responde 404,
 // como inexistente. Devolve false quando a resposta já foi escrita.
 func (s *servidor) sessaoDaRota(w http.ResponseWriter, r *http.Request, identificador string) (*atende.Sessao, bool) {
+	company, ok := s.administradoraDaRota(w, r)
+	if !ok {
+		return nil, false
+	}
+	if strings.TrimSpace(identificador) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("informe a sessão ou protocolo"))
+		return nil, false
+	}
+	*r = *r.WithContext(atende.ComEscopoSessao(r.Context(), company, uuid.Nil))
 	sess, ok, err := s.atende.Sessao(r.Context(), identificador)
+	if errors.Is(err, atende.ErrEscopoSessao) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"codigo": "NAO_ENCONTRADO", "error": "sessão não encontrada"})
+		return nil, false
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return nil, false
 	}
-	if adm := strings.TrimSpace(r.URL.Query().Get("administradora")); ok && adm != "" && sess.AdministradoraID != adm {
+	if ok && sess.CompanyID != company {
 		ok = false
 	}
 	if !ok {
-		writeErr(w, 404, errNaoEncontrado)
+		writeJSON(w, http.StatusNotFound, map[string]string{"codigo": "NAO_ENCONTRADO", "error": "sessão não encontrada"})
 	}
 	return sess, ok
 }
@@ -478,20 +499,6 @@ func (s *servidor) atendeReiniciar(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"removido": p})
 }
 
-// saidasPorEscopo: as saídas de uma conversa são de quem vê a conversa; a caixa de saída
-// inteira (sem id nem protocolo) é do processo, só da Superlógica.
-func (s *servidor) saidasPorEscopo() http.Handler {
-	daSessao := s.protegida(acesso.ConversasVer, s.alvoSessaoDaConsulta, s.atendeSaidas)
-	todas := s.protegida(acesso.StudioAvancado, alvoSuperlogica, s.atendeSaidas)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if identificadorDaSessao(r) != "" {
-			daSessao.ServeHTTP(w, r)
-			return
-		}
-		todas.ServeHTTP(w, r)
-	})
-}
-
 func (s *servidor) atendeSaidas(w http.ResponseWriter, r *http.Request) {
 	identificador := r.URL.Query().Get("id")
 	if identificador == "" {
@@ -502,9 +509,29 @@ func (s *servidor) atendeSaidas(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		identificador = sess.ID
+		writeJSON(w, 200, map[string]any{"saidas": s.outbox.Itens(sess.ID)})
+		return
 	}
-	writeJSON(w, 200, map[string]any{"saidas": s.outbox.Itens(identificador)})
+	company, ok := s.administradoraDaRota(w, r)
+	if !ok {
+		return
+	}
+	ctx := atende.ComEscopoSessao(r.Context(), company, uuid.Nil)
+	saidas := make([]atende.Saida, 0)
+	for _, saida := range s.outbox.Itens("") {
+		if saida.SessaoID == "" {
+			continue
+		}
+		sess, achou, err := s.atende.Sessao(ctx, saida.SessaoID)
+		if err != nil && !errors.Is(err, atende.ErrEscopoSessao) {
+			s.responderErroInterno(w, r, "ler sessão da saída", err)
+			return
+		}
+		if achou && sess.CompanyID == company {
+			saidas = append(saidas, saida)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"saidas": saidas})
 }
 
 func (s *servidor) atendeIdentidade(w http.ResponseWriter, r *http.Request) {
@@ -513,12 +540,11 @@ func (s *servidor) atendeIdentidade(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, errTelefone)
 		return
 	}
+	company, ok := s.administradoraDaRota(w, r)
+	if !ok {
+		return
+	}
 	if s.atende != nil && s.atende.Canais != nil {
-		company, err := empresaDaConsulta(r)
-		if err != nil {
-			responderErroDeAlvo(w, r, err)
-			return
-		}
 		channel, err := uuid.Parse(r.URL.Query().Get("channel_id"))
 		if err != nil || company == "" {
 			writeErr(w, 400, errors.New("informe company_id e channel_id"))
@@ -536,6 +562,10 @@ func (s *servidor) atendeIdentidade(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.gruviOK || s.gruvi == nil || !s.gruvi.PermiteTelefone(phone) {
 		writeJSON(w, 200, map[string]any{"configurado": false, "erro": "Gruvi não configurado (MCP_AUTH=b2c, MCP_B2C_MOBILE, MCP_URL e GRUVI_COMPANY_ID no .env)"})
+		return
+	}
+	if s.gruvi.CompanyID != company {
+		writeErr(w, http.StatusForbidden, errors.New("identidade fora da empresa solicitada"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -623,14 +653,14 @@ func (s *servidor) pedidosAcao(w http.ResponseWriter, r *http.Request) {
 	if corpo.SessaoID != "" {
 		corpo.Protocolo = corpo.SessaoID
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
-	defer cancel()
 	switch corpo.Acao {
 	case "preencher":
 		alvo, ok := s.sessaoDaRota(w, r, corpo.Protocolo)
 		if !ok {
 			return
 		}
+		ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+		defer cancel()
 		sess, p, saida, err := s.atende.PreencherPedido(ctx, alvo.ID, corpo.Pedido, corpo.Atendente, corpo.Valores, corpo.Confirmar)
 		if err != nil {
 			writeErr(w, statusDaFalha(err), err)
@@ -638,6 +668,8 @@ func (s *servidor) pedidosAcao(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]any{"pedido": p, "saida": saida, "sessao": sess, "saidas": s.outbox.Itens(sess.ID), "reply_emulada": sess.Origem.Conector == "atende-emulado"})
 	case "cancelar":
+		ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+		defer cancel()
 		contato, ok := s.contatoDaRota(w, r, corpo.Phone)
 		if !ok {
 			return
@@ -649,6 +681,8 @@ func (s *servidor) pedidosAcao(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]any{"pedido": p})
 	case "remover":
+		ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+		defer cancel()
 		contato, ok := s.contatoDaRota(w, r, corpo.Phone)
 		if !ok {
 			return

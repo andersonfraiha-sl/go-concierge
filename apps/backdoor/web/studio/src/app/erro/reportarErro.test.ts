@@ -19,7 +19,7 @@ describe('instalarCapturaGlobal', () => {
 
   it('reportaErrosDeJanelaEPromessasRejeitadas', () => {
     const espiao = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const remover = instalarCapturaGlobal(() => ({ rota: '/x', usuarioId: 'u1', dev: false }));
+    const remover = instalarCapturaGlobal(() => ({ rota: '/x' }));
 
     window.dispatchEvent(new ErrorEvent('error', { error: new Error('boom 123.456.789-09') }));
     const rejeicao = new Event('unhandledrejection') as PromiseRejectionEvent;
@@ -32,7 +32,6 @@ describe('instalarCapturaGlobal', () => {
       expect.objectContaining({
         origem: 'janela',
         mensagem: 'boom ***.***.***-**',
-        usuarioId: 'u1',
       }),
     );
     expect(espiao).toHaveBeenCalledWith(

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EuSchema } from '@/acesso/eu';
 import { EstadoSchema } from '@/condominios/contratos';
 import { json, responderCom } from '@/test/fetchFalso';
 import {
@@ -460,18 +459,10 @@ describe('aplicarOperacao', () => {
 });
 
 describe('podeAplicar', () => {
-  const eu = (permissoes: string[], administradoraId: string | null) =>
-    EuSchema.parse({ id: 'u', nome: 'U', papel: 'p', permissoes, administradoraId, dev: false });
-  const textos = op({ tipo: 'preencher_textos', skill: 's', textos: {} });
-  const orientar = op({ tipo: 'orientar', condominio: 'c', texto: 'T' });
-
-  it.each([
-    { quem: eu(['skills.editar_textos'], null), operacao: textos, esperado: true },
-    { quem: eu(['skills.editar_textos'], 'adm1'), operacao: textos, esperado: false },
-    { quem: eu(['skills.ler'], null), operacao: textos, esperado: false },
-    { quem: eu(['condominios.habilitar'], 'adm1'), operacao: orientar, esperado: true },
-    { quem: eu([], 'adm1'), operacao: orientar, esperado: false },
-  ])('allowsApplyingOnlyWithTypePermission (#$#)', ({ quem, operacao, esperado }) => {
-    expect(podeAplicar(quem, operacao)).toBe(esperado);
+  it('mantém bloqueada a habilitação local', () => {
+    expect(
+      podeAplicar(op({ tipo: 'habilitar_skill', condominio: '101', skill: 's', habilitado: true })),
+    ).toBe(false);
+    expect(podeAplicar(op({ tipo: 'preencher_textos', skill: 's', textos: {} }))).toBe(true);
   });
 });

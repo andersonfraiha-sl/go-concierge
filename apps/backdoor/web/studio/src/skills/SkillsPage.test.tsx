@@ -4,34 +4,18 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import { estadoFalso } from '@/condominios/estadoFalso';
 import { CopilotoProvider } from '@/copiloto/CopilotoProvider';
 import { PainelDoCopiloto } from '@/copiloto/PainelDoCopiloto';
 import { SnackbarProvider } from '@/shared/snackbar/SnackbarContext';
-import { json, responderCom } from '@/test/fetchFalso';
+import { json, responderCom as responder } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { criarTema } from '@/theme/theme';
 import { SkillEditorPage } from './SkillEditorPage';
 import { SkillsPage } from './SkillsPage';
 
-const construtor: Eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.editar_textos', 'skills.criar', 'skills.excluir'],
-  administradoraId: null,
-  dev: false,
-};
-const gestor: Eu = {
-  ...construtor,
-  papel: 'gestor',
-  permissoes: ['skills.ler', 'skills.editar_textos'],
-};
-const construtorComFluxo: Eu = {
-  ...construtor,
-  permissoes: [...construtor.permissoes, 'skills.editar_fluxo'],
-};
+const responderCom = (rotas: Parameters<typeof responder>[0]) =>
+  responder({ 'GET /api/agentes': () => json({ agentes: [] }), ...rotas });
 
 const mudanca = {
   nome: 'agendar-mudanca',
@@ -87,7 +71,6 @@ function montar() {
 describe('SkillsPage', () => {
   it('listsSkillCards', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([mudanca, faq]),
     });
     montar();
@@ -99,7 +82,6 @@ describe('SkillsPage', () => {
 
   it('showsFourStatCards', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([mudanca, faq]),
     });
     montar();
@@ -114,13 +96,12 @@ describe('SkillsPage', () => {
       within(screen.getByRole('group', { name: 'Consultas e dúvidas' })).getByText('1'),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('group', { name: 'Ferramentas' })).getByText('3'),
+      within(await screen.findByRole('group', { name: 'Com problema' })).getByText('0'),
     ).toBeInTheDocument();
   });
 
   it('groupsWritingSkillsFirst', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([faq, mudanca]),
     });
     montar();
@@ -132,7 +113,6 @@ describe('SkillsPage', () => {
   it('showsSummaryAndIcon', async () => {
     const comResumoProprio = { ...mudanca, resumo: 'Marca a data da mudança.' };
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([comResumoProprio]),
     });
     montar();
@@ -144,7 +124,6 @@ describe('SkillsPage', () => {
 
   it('showsProblemCountForBuilder', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtorComFluxo),
       'GET /api/skills': () => lista([mudanca, faq]),
       'GET /api/agentes': () =>
         json({ agentes: [noDaArvore(mudanca.caminho, 1, 0), noDaArvore(faq.caminho, 0, 0)] }),
@@ -157,23 +136,8 @@ describe('SkillsPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('hidesProblemCountForGestor', async () => {
-    const fetchFalso = responderCom({
-      'GET /api/eu': () => json(gestor),
-      'GET /api/skills': () => lista([mudanca, faq]),
-    });
-    montar();
-    await screen.findByRole('article', { name: 'Agendar mudança' });
-    expect(screen.getByRole('group', { name: 'Ferramentas' })).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Com problema' })).not.toBeInTheDocument();
-    expect(screen.queryByText('1 erro')).not.toBeInTheDocument();
-    const chamadas = fetchFalso.mock.calls.map(([entrada]) => String(entrada));
-    expect(chamadas.some((url) => url.includes('/api/agentes'))).toBe(false);
-  });
-
   it('showsLoadingInsteadOfZeroWhileTreeLoads', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtorComFluxo),
       'GET /api/skills': () => lista([mudanca, faq]),
       'GET /api/agentes': () => new Promise<Response>(() => {}),
     });
@@ -186,7 +150,6 @@ describe('SkillsPage', () => {
 
   it('offersRetryWhenTreeFails', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtorComFluxo),
       'GET /api/skills': () => lista([mudanca, faq]),
       'GET /api/agentes': () => json({ erro: 'falhou' }, 500),
     });
@@ -196,7 +159,7 @@ describe('SkillsPage', () => {
   });
 
   it('showsEmptyState', async () => {
-    responderCom({ 'GET /api/eu': () => json(construtor), 'GET /api/skills': () => lista([]) });
+    responderCom({ 'GET /api/skills': () => lista([]) });
     montar();
     expect(
       await screen.findByText(
@@ -208,7 +171,6 @@ describe('SkillsPage', () => {
   it('offersCopilotSuggestionsOnEmptyHub', async () => {
     let enviado: unknown = null;
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([]),
       'GET /api/copiloto/estado': () => json({ disponivel: true }),
       'POST /api/copiloto': async (req) => {
@@ -244,17 +206,9 @@ describe('SkillsPage', () => {
     expect(enviado).toMatchObject({ mensagem: 'Crie uma skill de 2ª via de boleto' });
   });
 
-  it('hidesCopilotSuggestionsWithoutCreatePermission', async () => {
-    responderCom({ 'GET /api/eu': () => json(gestor), 'GET /api/skills': () => lista([]) });
-    montar();
-    await screen.findByText(/Uma skill é algo que o concierge sabe fazer/);
-    expect(screen.queryByRole('group', { name: 'Ou peça ao Copiloto' })).not.toBeInTheDocument();
-  });
-
   it('offersRetryWhenListFails', async () => {
     let falhas = 1;
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () =>
         falhas-- > 0 ? json({ codigo: 'X', mensagem: 'Servidor caiu.' }, 500) : lista([faq]),
     });
@@ -269,7 +223,6 @@ describe('SkillsPage', () => {
     const corposCriar: unknown[] = [];
     const corposTextos: unknown[] = [];
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([faq]),
       'POST /api/skills': async (req) => {
         corposCriar.push(await req.json());
@@ -326,7 +279,6 @@ describe('SkillsPage', () => {
   });
 
   const rotasDaCriacaoComSkillJaCriada = (corposCriar: unknown[], aoChamarPut: () => Response) => ({
-    'GET /api/eu': () => json(construtor),
     'GET /api/skills': () => lista([faq]),
     'POST /api/skills': async (req: Request) => {
       corposCriar.push(await req.json());
@@ -432,7 +384,6 @@ describe('SkillsPage', () => {
     const corposTextos: unknown[] = [];
     let tentativasPut = 0;
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([faq]),
       'POST /api/skills': async (req) => {
         corposCriar.push(await req.json());
@@ -496,7 +447,6 @@ describe('SkillsPage', () => {
   it('duplicatesSkillStartingFromCopyName', async () => {
     const corpos: unknown[] = [];
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([faq]),
       'POST /api/skills/faq/duplicar': async (req) => {
         corpos.push(await req.json());
@@ -520,7 +470,6 @@ describe('SkillsPage', () => {
 
   it('showsNameErrorFromServer', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([faq]),
       'POST /api/skills': () =>
         json({ codigo: 'SKILL_JA_EXISTE', mensagem: 'Já existe uma skill com esse nome.' }, 409),
@@ -536,7 +485,6 @@ describe('SkillsPage', () => {
   it('deletesAfterConfirmation', async () => {
     const chamadas: string[] = [];
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/skills': () => lista([faq]),
       'DELETE /api/skills/faq': () => {
         chamadas.push('DELETE');
@@ -556,23 +504,10 @@ describe('SkillsPage', () => {
     expect(await screen.findByText('Skill excluída.')).toBeInTheDocument();
     expect(chamadas).toEqual(['DELETE']);
   });
-
-  it('gestorSeesNoStructureButtons', async () => {
-    responderCom({ 'GET /api/eu': () => json(gestor), 'GET /api/skills': () => lista([faq]) });
-    montar();
-    await screen.findByRole('article', { name: 'Perguntas frequentes' });
-    expect(screen.getByRole('button', { name: 'Abrir Perguntas frequentes' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Nova skill' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Duplicar/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Excluir/ })).not.toBeInTheDocument();
-  });
 });
 
 describe('SkillsPage em tela estreita', () => {
-  it.each([
-    ['autorizado', construtor, true],
-    ['leitor', { ...construtor, permissoes: ['skills.ler'] }, false],
-  ] as const)('%s mantém as ações permitidas', async (_papel, eu, podeCriar) => {
+  it('mantém as ações disponíveis', async () => {
     const original = window.matchMedia;
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
@@ -580,17 +515,13 @@ describe('SkillsPage em tela estreita', () => {
       value: (query: string) => ({ ...original(query), matches: true }),
     });
     try {
-      responderCom({ 'GET /api/eu': () => json(eu), 'GET /api/skills': () => lista([faq]) });
+      responderCom({ 'GET /api/skills': () => lista([faq]) });
       montar();
       await screen.findByRole('article', { name: 'Perguntas frequentes' });
       expect(
         screen.getByRole('button', { name: 'Abrir Perguntas frequentes' }),
       ).toBeInTheDocument();
-      expect(Boolean(screen.queryByRole('button', { name: 'Nova skill' }))).toBe(podeCriar);
-      if (!podeCriar) {
-        expect(screen.queryByRole('button', { name: /Duplicar/ })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /Excluir/ })).not.toBeInTheDocument();
-      }
+      expect(screen.getByRole('button', { name: 'Nova skill' })).toBeInTheDocument();
     } finally {
       Object.defineProperty(window, 'matchMedia', {
         configurable: true,

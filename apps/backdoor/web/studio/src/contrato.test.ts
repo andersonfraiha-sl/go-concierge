@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { EuSchema } from '@/acesso/eu';
 import { EstadoSchema } from '@/condominios/contratos';
 import { RespostaDoCopilotoSchema } from '@/copiloto/contratos';
 import { FluxoLidoSchema } from '@/fluxo/modelo/tipos';
@@ -8,7 +7,6 @@ import { lerContrato } from '@/test/contrato';
 
 describe('contrato Go e Zod', () => {
   it.each([
-    ['eu', EuSchema],
     ['skills', SkillsSchema],
     ['skill-textos', TextosLidosSchema],
     ['skill-fluxo', FluxoLidoSchema],

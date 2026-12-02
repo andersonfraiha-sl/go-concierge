@@ -20,48 +20,6 @@ var (
 		Columns:    AdministradorasColumns,
 		PrimaryKey: []*schema.Column{AdministradorasColumns[0]},
 	}
-	// RoleAssignmentsColumns holds the columns for the "role_assignments" table.
-	RoleAssignmentsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "scope_type", Type: field.TypeString},
-		{Name: "condo_id", Type: field.TypeString, Nullable: true},
-		{Name: "role_id", Type: field.TypeString},
-		{Name: "company_id", Type: field.TypeString, Nullable: true},
-		{Name: "user_id", Type: field.TypeString},
-	}
-	// RoleAssignmentsTable holds the schema information for the "role_assignments" table.
-	RoleAssignmentsTable = &schema.Table{
-		Name:       "role_assignments",
-		Columns:    RoleAssignmentsColumns,
-		PrimaryKey: []*schema.Column{RoleAssignmentsColumns[0]},
-		ForeignKeys: []*schema.ForeignKey{
-			{
-				Symbol:     "role_assignments_roles_papel",
-				Columns:    []*schema.Column{RoleAssignmentsColumns[3]},
-				RefColumns: []*schema.Column{RolesColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-			{
-				Symbol:     "role_assignments_administradoras_administradora",
-				Columns:    []*schema.Column{RoleAssignmentsColumns[4]},
-				RefColumns: []*schema.Column{AdministradorasColumns[0]},
-				OnDelete:   schema.Restrict,
-			},
-			{
-				Symbol:     "role_assignments_users_atribuicoes",
-				Columns:    []*schema.Column{RoleAssignmentsColumns[5]},
-				RefColumns: []*schema.Column{UsersColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-		},
-		Indexes: []*schema.Index{
-			{
-				Name:    "atribuicao_user_id_role_id_scope_type_condo_id",
-				Unique:  true,
-				Columns: []*schema.Column{RoleAssignmentsColumns[5], RoleAssignmentsColumns[3], RoleAssignmentsColumns[1], RoleAssignmentsColumns[2]},
-			},
-		},
-	}
 	// CatalogFilesColumns holds the columns for the "catalog_files" table.
 	CatalogFilesColumns = []*schema.Column{
 		{Name: "path", Type: field.TypeString},
@@ -74,40 +32,6 @@ var (
 		Name:       "catalog_files",
 		Columns:    CatalogFilesColumns,
 		PrimaryKey: []*schema.Column{CatalogFilesColumns[0]},
-	}
-	// CompanyRoleGrantsColumns holds the columns for the "company_role_grants" table.
-	CompanyRoleGrantsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "permission", Type: field.TypeString},
-		{Name: "company_id", Type: field.TypeString},
-		{Name: "role_id", Type: field.TypeString},
-	}
-	// CompanyRoleGrantsTable holds the schema information for the "company_role_grants" table.
-	CompanyRoleGrantsTable = &schema.Table{
-		Name:       "company_role_grants",
-		Columns:    CompanyRoleGrantsColumns,
-		PrimaryKey: []*schema.Column{CompanyRoleGrantsColumns[0]},
-		ForeignKeys: []*schema.ForeignKey{
-			{
-				Symbol:     "company_role_grants_administradoras_administradora",
-				Columns:    []*schema.Column{CompanyRoleGrantsColumns[2]},
-				RefColumns: []*schema.Column{AdministradorasColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-			{
-				Symbol:     "company_role_grants_roles_concessoes",
-				Columns:    []*schema.Column{CompanyRoleGrantsColumns[3]},
-				RefColumns: []*schema.Column{RolesColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-		},
-		Indexes: []*schema.Index{
-			{
-				Name:    "concessao_company_id_role_id_permission",
-				Unique:  true,
-				Columns: []*schema.Column{CompanyRoleGrantsColumns[2], CompanyRoleGrantsColumns[3], CompanyRoleGrantsColumns[1]},
-			},
-		},
 	}
 	// CondominiosColumns holds the columns for the "condominios" table.
 	CondominiosColumns = []*schema.Column{
@@ -356,52 +280,6 @@ var (
 				Annotation: &entsql.IndexAnnotation{
 					Where: "condominio_id IS NOT NULL",
 				},
-			},
-		},
-	}
-	// RolesColumns holds the columns for the "roles" table.
-	RolesColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeString},
-		{Name: "inherits_from", Type: field.TypeString, Nullable: true},
-	}
-	// RolesTable holds the schema information for the "roles" table.
-	RolesTable = &schema.Table{
-		Name:       "roles",
-		Columns:    RolesColumns,
-		PrimaryKey: []*schema.Column{RolesColumns[0]},
-		ForeignKeys: []*schema.ForeignKey{
-			{
-				Symbol:     "roles_roles_filhos",
-				Columns:    []*schema.Column{RolesColumns[1]},
-				RefColumns: []*schema.Column{RolesColumns[0]},
-				OnDelete:   schema.Restrict,
-			},
-		},
-	}
-	// RolePermissionsColumns holds the columns for the "role_permissions" table.
-	RolePermissionsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "permission", Type: field.TypeString},
-		{Name: "role_id", Type: field.TypeString},
-	}
-	// RolePermissionsTable holds the schema information for the "role_permissions" table.
-	RolePermissionsTable = &schema.Table{
-		Name:       "role_permissions",
-		Columns:    RolePermissionsColumns,
-		PrimaryKey: []*schema.Column{RolePermissionsColumns[0]},
-		ForeignKeys: []*schema.ForeignKey{
-			{
-				Symbol:     "role_permissions_roles_permissoes",
-				Columns:    []*schema.Column{RolePermissionsColumns[2]},
-				RefColumns: []*schema.Column{RolesColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-		},
-		Indexes: []*schema.Index{
-			{
-				Name:    "papelpermissao_role_id_permission",
-				Unique:  true,
-				Columns: []*schema.Column{RolePermissionsColumns[2], RolePermissionsColumns[1]},
 			},
 		},
 	}
@@ -716,23 +594,10 @@ var (
 			},
 		},
 	}
-	// UsersColumns holds the columns for the "users" table.
-	UsersColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeString},
-		{Name: "name", Type: field.TypeString},
-	}
-	// UsersTable holds the schema information for the "users" table.
-	UsersTable = &schema.Table{
-		Name:       "users",
-		Columns:    UsersColumns,
-		PrimaryKey: []*schema.Column{UsersColumns[0]},
-	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		AdministradorasTable,
-		RoleAssignmentsTable,
 		CatalogFilesTable,
-		CompanyRoleGrantsTable,
 		CondominiosTable,
 		HookAuditLogsTable,
 		HookRulesTable,
@@ -741,8 +606,6 @@ var (
 		MemoriaContatosTable,
 		MemoriaFatosTable,
 		GuidelinesTable,
-		RolesTable,
-		RolePermissionsTable,
 		PayloadsTable,
 		PedidosTable,
 		PedidoEventosTable,
@@ -751,24 +614,12 @@ var (
 		SkillNoticesTable,
 		SkillLayersTable,
 		SkillVersionsTable,
-		UsersTable,
 	}
 )
 
 func init() {
-	RoleAssignmentsTable.ForeignKeys[0].RefTable = RolesTable
-	RoleAssignmentsTable.ForeignKeys[1].RefTable = AdministradorasTable
-	RoleAssignmentsTable.ForeignKeys[2].RefTable = UsersTable
-	RoleAssignmentsTable.Annotation = &entsql.Annotation{
-		Table: "role_assignments",
-	}
 	CatalogFilesTable.Annotation = &entsql.Annotation{
 		Table: "catalog_files",
-	}
-	CompanyRoleGrantsTable.ForeignKeys[0].RefTable = AdministradorasTable
-	CompanyRoleGrantsTable.ForeignKeys[1].RefTable = RolesTable
-	CompanyRoleGrantsTable.Annotation = &entsql.Annotation{
-		Table: "company_role_grants",
 	}
 	CondominiosTable.ForeignKeys[0].RefTable = AdministradorasTable
 	HookAuditLogsTable.Annotation = &entsql.Annotation{
@@ -804,14 +655,6 @@ func init() {
 	GuidelinesTable.Annotation = &entsql.Annotation{
 		Table: "guidelines",
 	}
-	RolesTable.ForeignKeys[0].RefTable = RolesTable
-	RolesTable.Annotation = &entsql.Annotation{
-		Table: "roles",
-	}
-	RolePermissionsTable.ForeignKeys[0].RefTable = RolesTable
-	RolePermissionsTable.Annotation = &entsql.Annotation{
-		Table: "role_permissions",
-	}
 	PayloadsTable.ForeignKeys[0].RefTable = CondominiosTable
 	PayloadsTable.Annotation = &entsql.Annotation{
 		Table: "payloads",
@@ -845,8 +688,5 @@ func init() {
 	SkillVersionsTable.ForeignKeys[0].RefTable = SkillLayersTable
 	SkillVersionsTable.Annotation = &entsql.Annotation{
 		Table: "skill_versions",
-	}
-	UsersTable.Annotation = &entsql.Annotation{
-		Table: "users",
 	}
 }

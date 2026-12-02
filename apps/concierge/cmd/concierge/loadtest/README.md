@@ -10,7 +10,7 @@ Suba o servidor numa porta sua (não 8090/8099) com um Postgres local:
 
 ```sh
 DATABASE_URL="postgres://concierge:concierge@127.0.0.1:<sua-porta>/concierge?sslmode=disable" \
-AMBIENTE=dev AUTH_MODE=dev AUTH_DEV_USUARIO=admin-superlogica PEDIDOS=off \
+AMBIENTE=dev PEDIDOS=off \
 ./okf-admin -root ./seeds/catalogo -addr 127.0.0.1:18092 -env /dev/null
 ```
 
@@ -39,8 +39,8 @@ docker run --rm -v "$PWD:/scripts" -e BASE_URL=http://host.docker.internal:18092
 
 ## Regressão de performance no CI
 
-Os benchmarks `testing.B` das funções quentes (RBAC, parse do fluxo) moram ao lado do
-código (`internal/acesso/bench_test.go`, `internal/okf/fluxo_bench_test.go`), junto com um
+Os benchmarks `testing.B` do parse do fluxo moram ao lado do
+código (`internal/okf/fluxo_bench_test.go`), junto com um
 `Test...NaoRegride` por benchmark: não é um benchmark, é uma asserção com limite bem
 folgado (ordens de grandeza acima do medido em dev), feita para rodar em `go test` normal
 no CI e só falhar numa regressão grosseira, nunca por ruído de máquina.

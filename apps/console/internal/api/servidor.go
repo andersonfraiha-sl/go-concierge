@@ -19,11 +19,12 @@ func Novo(cfg httpapp.Config) (http.Handler, error) {
 }
 
 func novo(cfg httpapp.Config, emulador *Emulador) (http.Handler, error) {
-	proxy, err := httpapp.NovoProxy(cfg.ConciergeURL)
+	proxy, err := httpapp.NovoProxy(cfg.ConciergeURL, cfg.ConsoleDadosChave)
 	if err != nil {
 		return nil, err
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		resp.Header.Del(httpapp.CabecalhoConsoleDados)
 		if resp.StatusCode != http.StatusOK || (resp.Request.URL.Path != "/api/atende/sessao" && resp.Request.URL.Path != "/api/pedidos/acao") {
 			return nil
 		}
@@ -64,7 +65,7 @@ func novo(cfg httpapp.Config, emulador *Emulador) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	httpapp.Saude(mux, cfg.ConciergeURL)
-	for _, rota := range []string{"/api/eu", "/api/atende/", "/api/pedidos", "/api/pedidos/", "/api/memoria", "/api/memorias"} {
+	for _, rota := range []string{"/api/atende/", "/api/pedidos", "/api/pedidos/", "/api/memoria", "/api/memorias"} {
 		mux.Handle(rota, proxy)
 	}
 	mux.Handle("POST /emulador/atende/webhook", proxy)
@@ -94,11 +95,12 @@ func receber(cfg httpapp.Config, emulador *Emulador) http.Handler {
 			return
 		}
 		req.URL.RawQuery = r.URL.RawQuery
-		for _, nome := range []string{"Authorization", "Cookie", "X-Dev-Usuario", "X-Authenticated-User-Email", "Content-Type"} {
+		for _, nome := range []string{"Authorization", "Content-Type"} {
 			for _, valor := range r.Header.Values(nome) {
 				req.Header.Add(nome, valor)
 			}
 		}
+		httpapp.PrepararChaveDados(req, cfg.ConciergeURL, cfg.ConsoleDadosChave)
 		resp, err := client.Do(req)
 		if err != nil {
 			httpapp.JSON(w, http.StatusBadGateway, map[string]string{"error": "Não foi possível validar a entrega."})

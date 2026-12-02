@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { EstadoSchema } from './contratos';
-import { construtor, estadoFalso, rotasBase } from './estadoFalso';
+import { estadoFalso, rotasBase } from './estadoFalso';
 import { NovoCondominio } from './NovoCondominio';
 import { gravador } from './paginaDeTeste';
 
@@ -15,7 +15,7 @@ const estado = EstadoSchema.parse({
 async function preencherESalvar(
   rotas: Record<string, (req: Request) => Response | Promise<Response>>,
 ) {
-  responderCom({ ...rotasBase(construtor), ...rotas });
+  responderCom({ ...rotasBase(), ...rotas });
   const { user } = renderComProvedores(
     <NovoCondominio aberto estado={estado} onFechar={() => undefined} />,
   );

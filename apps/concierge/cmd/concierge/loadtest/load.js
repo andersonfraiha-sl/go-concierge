@@ -7,7 +7,7 @@ import http from 'k6/http';
 import { check, sleep } from 'k6';
 
 const BASE = __ENV.BASE_URL || 'http://127.0.0.1:18092';
-const HEADERS_GET = { 'X-Dev-Usuario': __ENV.DEV_USUARIO || 'admin-superlogica' };
+const HEADERS_GET = {};
 const HEADERS_PUT = Object.assign({ 'Content-Type': 'application/json' }, HEADERS_GET);
 
 export const options = {

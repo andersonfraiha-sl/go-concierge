@@ -8,13 +8,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/banco"
 	auditoriapg "go-concierge/internal/core/dados/postgres/auditoria"
+	"go-concierge/internal/escopo"
 	atende "go-concierge/internal/harness/atendimento"
 	"go-concierge/internal/harness/canais"
 	"go-concierge/internal/harness/ganchos/auditoria"
-	"go-concierge/internal/identidade"
 )
 
 const rotaConsultasAdministrativas = "/interno/dados/v1/administracao/consultas"
@@ -36,12 +35,12 @@ type ConsultasHTTP struct{ cliente *Cliente }
 func NovasConsultas(c *Cliente) *ConsultasHTTP { return &ConsultasHTTP{cliente: c} }
 
 type pedidoConsultas struct {
-	Operacao, Prova, Acao, Empresa string
-	Filtro                         auditoriapg.Filtro
-	Depois                         *auditoriapg.Cursor
-	Limite                         int
-	Desde                          time.Time
-	IDs                            []string
+	Operacao, Acao, Empresa string
+	Filtro                  auditoriapg.Filtro
+	Depois                  *auditoriapg.Cursor
+	Limite                  int
+	Desde                   time.Time
+	IDs                     []string
 }
 type respostaConsultas struct {
 	Operacao, Resultado string
@@ -51,45 +50,27 @@ type respostaConsultas struct {
 	Canais              []canais.Resumo
 }
 
-func escopoAuditoria(a acesso.Acesso) auditoriapg.Escopo {
-	if acesso.Permitido(a, acesso.GanchosHistorico, acesso.Escopo{Tipo: acesso.TipoSuperlogica}) {
-		return auditoriapg.Escopo{Tudo: true}
-	}
-	out := auditoriapg.Escopo{}
-	for _, at := range a.Atribuicoes {
-		e := at.Escopo
-		if !acesso.Permitido(a, acesso.GanchosHistorico, e) {
-			continue
+func (s *ConsultasPostgres) empresaAuditoria(ctx context.Context, imp escopo.Implantacao, solicitada string) (string, error) {
+	fixa := imp.AdministradoraFixa
+	if fixa != "" {
+		if !escopo.EmpresaValida(fixa) || solicitada != "" && solicitada != fixa {
+			return "", atende.ErrEscopoSessao
 		}
-		switch e.Tipo {
-		case acesso.TipoAdministradora:
-			out.Administradoras = append(out.Administradoras, e.ID)
-		case acesso.TipoCondominio:
-			company, condo, canonico := acesso.CondominioDoEscopo(e)
-			if !canonico {
-				company, condo = a.AdministradoraDe[e.ID], e.ID
-			}
-			if company != "" {
-				out.Condominios = append(out.Condominios, acesso.EscopoCondominio(company, condo).ID)
-			}
-		}
+		return fixa, nil
 	}
-	return out
+	if !escopo.EmpresaValida(solicitada) {
+		return "", atende.ErrEscopoSessao
+	}
+	var existe bool
+	if err := s.banco.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM channels WHERE company_id=$1)`, solicitada).Scan(&existe); err != nil {
+		return "", err
+	}
+	if !existe {
+		return "", atende.ErrEscopoSessao
+	}
+	return solicitada, nil
 }
-func ocultarProtocolos(a acesso.Acesso, linhas []auditoria.Linha) {
-	for i, l := range linhas {
-		alvo := acesso.Escopo{Tipo: acesso.TipoSuperlogica}
-		if l.CondominioID != "" {
-			alvo = acesso.EscopoCondominio(l.AdministradoraID, l.CondominioID)
-		} else if l.AdministradoraID != "" {
-			alvo = acesso.Escopo{Tipo: acesso.TipoAdministradora, ID: l.AdministradoraID}
-		}
-		if !acesso.Permitido(a, acesso.ConversasVer, alvo) {
-			linhas[i].Protocolo = ""
-		}
-	}
-}
-func registrarConsultasAdministrativas(mux *http.ServeMux, store *ConsultasPostgres, acessos *AcessosPrivados, token string) {
+func registrarConsultasAdministrativas(mux *http.ServeMux, store *ConsultasPostgres, acessos *OperacoesAdministrativas, token string) {
 	mux.HandleFunc("POST "+rotaConsultasAdministrativas, func(w http.ResponseWriter, r *http.Request) {
 		var p pedidoConsultas
 		if !lerPedido(w, r, token, 64<<10, &p) {
@@ -107,33 +88,40 @@ func registrarConsultasAdministrativas(mux *http.ServeMux, store *ConsultasPostg
 		}
 		ctx, cancelar := context.WithTimeout(r.Context(), prazoAdministracao)
 		defer cancelar()
-		a, err := acessos.carregarPrincipal(ctx, p.Prova)
-		if err != nil {
-			if !errors.Is(err, atende.ErrEscopoSessao) {
-				res.Resultado, status = "indisponivel", http.StatusServiceUnavailable
-			}
-			return
-		}
+		var err error
 		switch p.Acao {
 		case "historico":
-			if !acesso.PermitidoEmAlgum(a, acesso.GanchosHistorico) || p.Limite < 1 || p.Limite > 200 || p.Filtro.Desde.IsZero() || p.Filtro.Ate.Before(p.Filtro.Desde) || p.Filtro.Ate.After(p.Filtro.Desde.AddDate(0, 12, 0)) {
+			if p.Limite < 1 || p.Limite > 200 || p.Filtro.Desde.IsZero() || p.Filtro.Ate.Before(p.Filtro.Desde) || p.Filtro.Ate.After(p.Filtro.Desde.AddDate(0, 12, 0)) {
 				return
 			}
 			if p.Depois != nil && uuid.Validate(p.Depois.ID) != nil {
 				return
 			}
-			res.Linhas, res.Proximo, err = auditoriapg.Listar(ctx, store.banco.Ent, escopoAuditoria(a), p.Filtro, p.Depois, p.Limite)
-			if err == nil {
-				ocultarProtocolos(a, res.Linhas)
-			}
-		case "disparos":
-			if !acesso.Permitido(a, acesso.GanchosEditar, acesso.Escopo{Tipo: acesso.TipoSuperlogica}) || len(p.IDs) > 200 || p.Desde.IsZero() {
+			empresa, e := store.empresaAuditoria(ctx, acessos.implantacao, p.Filtro.AdministradoraID)
+			if e != nil {
+				if !errors.Is(e, atende.ErrEscopoSessao) {
+					res.Resultado, status = "indisponivel", http.StatusServiceUnavailable
+				}
 				return
 			}
-			res.Disparos, err = auditoriapg.DisparosPorRegra(ctx, store.banco.Ent, p.Desde, p.IDs)
+			res.Linhas, res.Proximo, err = auditoriapg.Listar(ctx, store.banco.Ent, auditoriapg.Escopo{Administradoras: []string{empresa}}, p.Filtro, p.Depois, p.Limite)
+			for i := range res.Linhas {
+				res.Linhas[i].Protocolo = ""
+			}
+		case "disparos":
+			if len(p.IDs) > 200 || p.Desde.IsZero() {
+				return
+			}
+			empresa, e := store.empresaAuditoria(ctx, acessos.implantacao, p.Empresa)
+			if e != nil {
+				if !errors.Is(e, atende.ErrEscopoSessao) {
+					res.Resultado, status = "indisponivel", http.StatusServiceUnavailable
+				}
+				return
+			}
+			res.Disparos, err = auditoriapg.DisparosPorRegra(ctx, store.banco.Ent, empresa, p.Desde, p.IDs)
 		case "canais":
-			alvo, e := alvoAdministracao(p.Empresa, nil)
-			if e != nil || !acesso.Permitido(a, acesso.StudioAvancado, alvo) || store.canais == nil {
+			if e := validarAlvoAdministracao(p.Empresa, nil); e != nil || store.canais == nil {
 				return
 			}
 			res.Canais, err = store.canais.ListarMetadados(ctx, p.Empresa)
@@ -151,15 +139,11 @@ func (c *ConsultasHTTP) consultar(ctx context.Context, p pedidoConsultas) (respo
 	if c == nil {
 		return respostaConsultas{}, ErrDadosIndisponiveis
 	}
-	prova, ok := identidade.Prova(ctx)
-	if !ok {
-		return respostaConsultas{}, atende.ErrEscopoSessao
-	}
 	op, err := uuid.NewRandom()
 	if err != nil {
 		return respostaConsultas{}, err
 	}
-	p.Operacao, p.Prova = op.String(), prova
+	p.Operacao = op.String()
 	var res respostaConsultas
 	cli := c.cliente
 	status, _, err := requisitarJSON(ctx, cli.http, cli.base+rotaConsultasAdministrativas, cli.token, p, &res, 64<<10, limiteTurno, prazoAdministracao)
@@ -179,6 +163,10 @@ func (c *ConsultasHTTP) Historico(ctx context.Context, f auditoriapg.Filtro, dep
 }
 func (c *ConsultasHTTP) Disparos(ctx context.Context, desde time.Time, ids []string) (map[string]int, error) {
 	r, e := c.consultar(ctx, pedidoConsultas{Acao: "disparos", Desde: desde, IDs: ids})
+	return r.Disparos, e
+}
+func (c *ConsultasHTTP) DisparosDaEmpresa(ctx context.Context, empresa string, desde time.Time, ids []string) (map[string]int, error) {
+	r, e := c.consultar(ctx, pedidoConsultas{Acao: "disparos", Empresa: empresa, Desde: desde, IDs: ids})
 	return r.Disparos, e
 }
 func (c *ConsultasHTTP) ListarMetadados(ctx context.Context, empresa string) ([]canais.Resumo, error) {

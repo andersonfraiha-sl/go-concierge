@@ -1,7 +1,6 @@
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import { Box, Chip, Typography } from '@mui/material';
 import { type ReactNode, useId } from 'react';
-import { useEu } from '@/acesso/eu';
 import { ICONES, PESOS, RAIOS, TIPOS } from '@/theme/tokens';
 import { useCopiloto } from './CopilotoProvider';
 import { sugestoesDoHubVazio } from './sugestoes';
@@ -19,9 +18,8 @@ const ESTILO_DO_ROTULO = {
 /** Atalhos do hub vazio: abrem o painel e já enviam o pedido, sem a pessoa digitar de novo. */
 export function PecaAoCopiloto(): ReactNode {
   const { aberto, alternar, enviar } = useCopiloto();
-  const { data: eu } = useEu();
   const idDoRotulo = useId();
-  const sugestoes = eu ? sugestoesDoHubVazio(eu) : [];
+  const sugestoes = sugestoesDoHubVazio();
   if (sugestoes.length === 0) return null;
 
   const pedir = (texto: string): void => {

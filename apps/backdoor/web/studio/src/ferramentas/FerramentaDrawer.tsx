@@ -33,7 +33,6 @@ type Props = {
   /** `null` abre o formulário de uma ferramenta nova. */
   ferramenta: Ferramenta | null;
   skills: readonly SkillResumo[];
-  podeEditar: boolean;
   onFechar: () => void;
 };
 
@@ -200,7 +199,7 @@ function CabecalhoDoDrawer({ ferramenta, usadaEm, onFechar }: CabecalhoProps): R
   );
 }
 
-export function FerramentaDrawer({ ferramenta, skills, podeEditar, onFechar }: Props): ReactNode {
+export function FerramentaDrawer({ ferramenta, skills, onFechar }: Props): ReactNode {
   const original = ferramenta?.name ?? '';
   const inicial = ferramenta ?? ferramentaNova();
   const [recusadaPeloServidor, setRecusadaPeloServidor] = useState(false);
@@ -217,7 +216,7 @@ export function FerramentaDrawer({ ferramenta, skills, podeEditar, onFechar }: P
   });
 
   const foraDoStudio = estaForaDoStudio(ferramenta, recusadaPeloServidor);
-  const travado = !podeEditar || foraDoStudio;
+  const travado = foraDoStudio;
   const secoes = secoesDoFormulario(control, travado, inicial.kind);
   const mensagemDeErro = formState.errors.root?.message;
   const usadaEm = ferramenta ? skillsQueUsam(skills, ferramenta.name) : [];

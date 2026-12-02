@@ -15,7 +15,6 @@ import { ListaDeChips } from './ListaDeChips';
 type Props = {
   nome: string;
   control: Control<Textos>;
-  editavel: boolean;
 };
 
 /** Realce no campo de texto: o fundo do input, não o cartão branco em volta. */
@@ -44,7 +43,7 @@ export function QuandoUsarAba(props: Props): ReactNode {
   );
 }
 
-function SecaoDoResumo({ nome, control, editavel }: Props): ReactNode {
+function SecaoDoResumo({ nome, control }: Props): ReactNode {
   const resumo = useWatch({ control, name: 'resumo' });
   const realce = useRealceDoCopiloto(`skill:${nome}:resumo`);
   // Um resumo gravado fora da regra (texto antigo, outra ferramenta) avisa aqui em vez de passar calado.
@@ -58,7 +57,6 @@ function SecaoDoResumo({ nome, control, editavel }: Props): ReactNode {
         control={control}
         name="resumo"
         fullWidth
-        disabled={!editavel}
         helperText={foraDaRegra ?? `${resumo.length}/${LIMITE_DO_RESUMO}`}
         sx={[
           noCampo(realce),
@@ -81,7 +79,7 @@ function SecaoDoResumo({ nome, control, editavel }: Props): ReactNode {
   );
 }
 
-function SecaoQuandoUsar({ nome, control, editavel }: Props): ReactNode {
+function SecaoQuandoUsar({ nome, control }: Props): ReactNode {
   const realce = useRealceDoCopiloto(`skill:${nome}:quandoUsar`);
   return (
     <SectionCard
@@ -94,7 +92,6 @@ function SecaoQuandoUsar({ nome, control, editavel }: Props): ReactNode {
         multiline
         minRows={2}
         fullWidth
-        disabled={!editavel}
         sx={noCampo(realce)}
         slotProps={{ htmlInput: { 'aria-label': 'Como reconhecer o pedido' } }}
       />
@@ -128,7 +125,7 @@ const TEXTOS_DAS_LISTAS: Record<
   },
 };
 
-function ListaDoCopiloto({ nome, control, editavel, campo }: Props & { campo: CampoDeLista }) {
+function ListaDoCopiloto({ nome, control, campo }: Props & { campo: CampoDeLista }) {
   const realce = useRealceDoCopiloto(`skill:${nome}:${campo}`);
   return (
     <Controller
@@ -139,7 +136,7 @@ function ListaDoCopiloto({ nome, control, editavel, campo }: Props & { campo: Ca
           <ListaDeChips
             {...TEXTOS_DAS_LISTAS[campo]}
             itens={field.value}
-            editavel={editavel}
+            editavel
             onMudar={field.onChange}
           />
         </Box>

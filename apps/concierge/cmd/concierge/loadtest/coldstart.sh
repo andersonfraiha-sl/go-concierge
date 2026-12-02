@@ -1,6 +1,6 @@
 #!/bin/sh
 # coldstart.sh: mede o tempo do binário até responder 200 em /readyz. Uso:
-#   DATABASE_URL=... AMBIENTE=dev AUTH_MODE=dev ./coldstart.sh /caminho/okf-admin -root ./seeds/catalogo -addr 127.0.0.1:18093
+#   DATABASE_URL=... AMBIENTE=dev ./coldstart.sh /caminho/okf-admin -root ./seeds/catalogo -addr 127.0.0.1:18093
 set -eu
 BIN="$1"; shift
 START=$(date +%s%N)

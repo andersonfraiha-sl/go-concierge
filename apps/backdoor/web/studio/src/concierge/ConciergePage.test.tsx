@@ -1,30 +1,17 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import { digitarNoFim } from '@/test/editorRico';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { ConciergePage } from './ConciergePage';
 import { ROTULOS_DE_TOM, TONS } from './PersonaAba';
 
-const construtor: Eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.editar_textos'],
-  administradoraId: null,
-  dev: false,
-};
-const gestor: Eu = { ...construtor, papel: 'gestor', administradoraId: 'adm-1' };
-
 function rotas(
-  eu: Eu,
   persona = 'Você é gentil.',
   aoSalvar: (corpo: unknown) => void = () => {},
   extra: Record<string, () => Response | Promise<Response>> = {},
 ) {
   return {
-    'GET /api/eu': () => json(eu),
     'GET /api/skills': () => json({ assistente: 'concierge', skills: [] }),
     'GET /api/agente': () =>
       json({
@@ -61,7 +48,7 @@ async function personaCom(texto: string): Promise<HTMLElement> {
 describe('ConciergePage', () => {
   it('savesPersonaOneSecondAfterTyping', async () => {
     const corpos: unknown[] = [];
-    responderCom(rotas(construtor, 'Você é gentil.', (c) => corpos.push(c)));
+    responderCom(rotas('Você é gentil.', (c) => corpos.push(c)));
     const { user } = renderComProvedores(<ConciergePage />);
     const campo = await personaCom('Você é gentil.');
     await digitarNoFim(user, campo, ' Sempre.');
@@ -74,17 +61,8 @@ describe('ConciergePage', () => {
     });
   });
 
-  it('gestorReadsPersona', async () => {
-    responderCom(rotas(gestor));
-    renderComProvedores(<ConciergePage />);
-    expect(await personaCom('Você é gentil.')).toHaveAttribute('aria-readonly', 'true');
-    expect(
-      screen.getByText('A voz do concierge em todas as respostas ao morador.'),
-    ).toBeInTheDocument();
-  });
-
   it('warnsWhenPersonaIsEmpty', async () => {
-    responderCom(rotas(construtor, ''));
+    responderCom(rotas(''));
     renderComProvedores(<ConciergePage />);
     expect(
       await screen.findByText('Sem persona, o concierge responde sem um jeito próprio de falar.'),
@@ -95,7 +73,7 @@ describe('ConciergePage', () => {
     const corpos: unknown[] = [];
     const modelo = 'Fale como um vizinho prestativo e gentil, sempre pelo primeiro nome.';
     responderCom(
-      rotas(construtor, '', (c) => corpos.push(c), {
+      rotas('', (c) => corpos.push(c), {
         'GET /api/arquivo/modelo': () => json({ caminho: 'persona.md', conteudo: modelo }),
       }),
     );
@@ -106,20 +84,13 @@ describe('ConciergePage', () => {
     expect(corpos[0]).toEqual({ agente: 'concierge', caminho: 'persona.md', conteudo: modelo });
   });
 
-  it('gestorSeesNoTemplateButton', async () => {
-    responderCom(rotas(gestor, ''));
-    renderComProvedores(<ConciergePage />);
-    await screen.findByText('Sem persona, o concierge responde sem um jeito próprio de falar.');
-    expect(screen.queryByRole('button', { name: 'Usar o modelo' })).not.toBeInTheDocument();
-  });
-
   it.each(Object.entries(TONS) as Array<[keyof typeof TONS, string]>)(
     'pickingToneReplacesToneSentenceOnly(%s)',
     async (tom, frase) => {
       const outraFrase = tom === 'acolhedor' ? TONS.direto : TONS.acolhedor;
       const personaInicial = `Saudação gentil ao morador. ${outraFrase} Encerre desejando um bom dia.`;
       const corpos: unknown[] = [];
-      responderCom(rotas(construtor, personaInicial, (c) => corpos.push(c)));
+      responderCom(rotas(personaInicial, (c) => corpos.push(c)));
       const { user } = renderComProvedores(<ConciergePage />);
       await personaCom(personaInicial);
 
@@ -138,7 +109,7 @@ describe('ConciergePage', () => {
 
   it('marksTheToneDetectedInTheCurrentPersonaAsPressed', async () => {
     const personaInicial = `Saudação gentil ao morador. ${TONS.direto} Encerre desejando um bom dia.`;
-    responderCom(rotas(construtor, personaInicial));
+    responderCom(rotas(personaInicial));
     renderComProvedores(<ConciergePage />);
     await personaCom(personaInicial);
     expect(await screen.findByRole('button', { name: 'Direto' })).toHaveAttribute(
@@ -151,17 +122,8 @@ describe('ConciergePage', () => {
     );
   });
 
-  it('gestorSeesNoToneButtons', async () => {
-    responderCom(rotas(gestor));
-    renderComProvedores(<ConciergePage />);
-    await personaCom('Você é gentil.');
-    for (const rotulo of Object.values(ROTULOS_DE_TOM)) {
-      expect(screen.queryByRole('button', { name: rotulo })).not.toBeInTheDocument();
-    }
-  });
-
   it('showsAllSixConciergeCardsAtOnce', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     renderComProvedores(<ConciergePage />);
     await personaCom('Você é gentil.');
     for (const titulo of [
@@ -178,13 +140,13 @@ describe('ConciergePage', () => {
   });
 
   it('showsTheRealAgentNameInTheIdentityCard', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     renderComProvedores(<ConciergePage />);
     expect(await screen.findByText('concierge')).toBeInTheDocument();
   });
 
   it('doesNotShowTestLinkToConsole', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     renderComProvedores(<ConciergePage />);
     await personaCom('Você é gentil.');
     expect(screen.queryByRole('link', { name: 'Testar no Console' })).not.toBeInTheDocument();

@@ -1,6 +1,6 @@
 # Proxy de autenticacao do go-concierge (Ory Oathkeeper em proxy mode).
 # O Ingress aponta para este Deployment (porta 4455), que valida o JWT e
-# repassa para o Service `go-concierge` com X-Authenticated-User-Email (AUTH_MODE=proxy).
+# repassa para o Service `go-concierge` com X-Authenticated-User-Email.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

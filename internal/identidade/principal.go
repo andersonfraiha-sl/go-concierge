@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-const propositoDados = "concierge-dados-v1"
 const validadeProva = 10 * time.Minute
 
 type Autoridade struct {
@@ -37,10 +36,6 @@ func NovaAutoridade() (*Autoridade, error) {
 	return a, nil
 }
 
-func (a *Autoridade) Emitir(usuario string) (string, error) {
-	return a.emitir(usuario, propositoDados)
-}
-
 func (a *Autoridade) EmitirIntegracao() (string, error) {
 	return a.emitir("integracao", "concierge-integracao-dados-v1")
 }
@@ -61,10 +56,6 @@ func (a *Autoridade) emitir(usuario, proposito string) (string, error) {
 
 func (a *Autoridade) Verificador() *Verificador {
 	return &Verificador{segredo: a.segredo}
-}
-
-func (v *Verificador) Verificar(prova string) (string, bool) {
-	return v.verificar(prova, propositoDados)
 }
 
 func (v *Verificador) VerificarIntegracao(prova string) bool {

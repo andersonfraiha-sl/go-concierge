@@ -57,7 +57,7 @@ const ajusteDe = (rascunho: Rascunho): Orquestracao => ({
   max_iteracoes: Number(rascunho.max_iteracoes),
 });
 
-export function OrquestracaoAba({ editar }: { editar: boolean }): ReactNode {
+export function OrquestracaoAba(): ReactNode {
   const orquestracao = useOrquestracao();
   if (orquestracao.isPending) return <Typography color="textSecondary">Carregando…</Typography>;
   if (orquestracao.isError) {
@@ -68,7 +68,7 @@ export function OrquestracaoAba({ editar }: { editar: boolean }): ReactNode {
       />
     );
   }
-  return <Formulario lida={orquestracao.data} editar={editar} />;
+  return <Formulario lida={orquestracao.data} />;
 }
 
 function useSalvarOrquestracao(): (rascunho: Rascunho) => Promise<void> {
@@ -85,7 +85,7 @@ function useSalvarOrquestracao(): (rascunho: Rascunho) => Promise<void> {
   };
 }
 
-function Formulario({ lida, editar }: { lida: OrquestracaoLida; editar: boolean }): ReactNode {
+function Formulario({ lida }: { lida: OrquestracaoLida }): ReactNode {
   const { control, handleSubmit, formState } = useForm({
     resolver: zodResolver(RascunhoSchema),
     defaultValues: rascunhoDe(lida.arquivo),
@@ -100,15 +100,9 @@ function Formulario({ lida, editar }: { lida: OrquestracaoLida; editar: boolean 
       titulo="Orquestração"
       ajuda="Como o concierge decide o que fazer com cada mensagem."
       acao={
-        editar && (
-          <Button
-            variant="contained"
-            disabled={formState.isSubmitting}
-            onClick={() => void salvar()}
-          >
-            Salvar
-          </Button>
-        )
+        <Button variant="contained" disabled={formState.isSubmitting} onClick={() => void salvar()}>
+          Salvar
+        </Button>
       }
     >
       {lida.ambiente !== '' && (
@@ -117,8 +111,8 @@ function Formulario({ lida, editar }: { lida: OrquestracaoLida; editar: boolean 
           essa trava sair.
         </Alert>
       )}
-      <SeletorDeModo control={control} editar={editar} modoEmUso={lida.efetivo.modo} />
-      <CamposDeLimite control={control} editar={editar} />
+      <SeletorDeModo control={control} modoEmUso={lida.efetivo.modo} />
+      <CamposDeLimite control={control} />
       {problemas.map((problema) => (
         <Typography key={problema} role="alert" color="error" variant="body2">
           {problema}
@@ -128,11 +122,10 @@ function Formulario({ lida, editar }: { lida: OrquestracaoLida; editar: boolean 
   );
 }
 
-type ControleProps = { control: Control<Rascunho>; editar: boolean };
+type ControleProps = { control: Control<Rascunho> };
 
 function SeletorDeModo({
   control,
-  editar,
   modoEmUso,
 }: ControleProps & { modoEmUso: Rascunho['modo'] }): ReactNode {
   return (
@@ -152,7 +145,6 @@ function SeletorDeModo({
             <FormControlLabel
               key={modo}
               value={modo}
-              disabled={!editar}
               control={<Radio />}
               label={<DescricaoDoModo modo={modo} emUso={modoEmUso === modo} />}
             />
@@ -180,7 +172,7 @@ function DescricaoDoModo({ modo, emUso }: { modo: Rascunho['modo']; emUso: boole
   );
 }
 
-function CamposDeLimite({ control, editar }: ControleProps): ReactNode {
+function CamposDeLimite({ control }: ControleProps): ReactNode {
   return (
     <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
       {LIMITES_DE_ORQUESTRACAO.map(({ campo, rotulo, min, max, passo, ajuda }) => (
@@ -196,7 +188,7 @@ function CamposDeLimite({ control, editar }: ControleProps): ReactNode {
               helperText={ajuda}
               value={field.value}
               onChange={field.onChange}
-              slotProps={{ htmlInput: { min, max, step: passo, readOnly: !editar } }}
+              slotProps={{ htmlInput: { min, max, step: passo } }}
             />
           )}
         />

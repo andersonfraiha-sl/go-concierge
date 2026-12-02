@@ -19,15 +19,6 @@ vi.mock('./EstadoVazio', async (original) => {
   };
 });
 
-const eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.editar_textos', 'skills.excluir', 'condominios.habilitar'],
-  administradoraId: null,
-  dev: false,
-};
-
 const respostaComProposta = {
   mensagem: 'Preparei uma mudança. Confere antes de eu aplicar:',
   propostas: [
@@ -79,7 +70,6 @@ type Rotas = Parameters<typeof responderCom>[0];
 function montar(rotas: Rotas = {}, { disponivel = true, aberto = true } = {}) {
   if (aberto) localStorage.setItem('studio.copilotoAberto', 'true');
   const fetchFalso = responderCom({
-    'GET /api/eu': () => json(eu),
     'GET /api/copiloto/estado': () => json({ disponivel }),
     ...rotas,
   });
@@ -246,18 +236,6 @@ describe('PainelDoCopiloto', () => {
     );
     expect(fetchFalso.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
     expect(within(cartao).queryByText('Aplicada')).not.toBeInTheDocument();
-  });
-
-  it('hidesApplyWhenPersonCannotApply', async () => {
-    const { user } = montar({
-      'GET /api/eu': () => json({ ...eu, permissoes: ['skills.ler'] }),
-      'POST /api/copiloto': () => json(respostaDePersona),
-    });
-    await user.type(caixa(), 'Mais gentil{Enter}');
-    const cartao = await screen.findByRole('group', { name: PERSONA });
-
-    expect(await within(cartao).findByText('Você não pode aplicar esta.')).toBeInTheDocument();
-    expect(within(cartao).queryByRole('button', { name: 'Aplicar' })).not.toBeInTheDocument();
   });
 
   it('discardsOnlyTheChosenProposal', async () => {

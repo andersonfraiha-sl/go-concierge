@@ -18,7 +18,6 @@ import (
 	"go-concierge/internal/escopo"
 	atende "go-concierge/internal/harness/atendimento"
 	"go-concierge/internal/harness/pedidos"
-	"go-concierge/internal/identidade"
 )
 
 const rotaLerPedidos = "/interno/dados/v1/pedidos/ler"
@@ -117,7 +116,7 @@ func NovosPedidos(cliente *Cliente) *PedidosRoteados {
 }
 
 func (s *PedidosRoteados) Ler(ctx context.Context, c escopo.Contato) (pedidos.Carteira, error) {
-	if _, ok := identidade.Usuario(ctx); ok {
+	if s.cliente.administrativo || s.cliente.integracao {
 		res, err := s.cliente.contatoAdmin(ctx, pedidoContatoAdmin{Recurso: "pedidos", Acao: "ler", Contato: c})
 		if err != nil {
 			return pedidos.Carteira{}, err
@@ -132,7 +131,7 @@ func (s *PedidosRoteados) Ler(ctx context.Context, c escopo.Contato) (pedidos.Ca
 }
 
 func (s *PedidosRoteados) Gravar(ctx context.Context, c escopo.Contato, cart pedidos.Carteira) error {
-	if _, ok := identidade.Usuario(ctx); ok {
+	if s.cliente.administrativo || s.cliente.integracao {
 		normalizada, err := pedidos.CarteiraParaTransporte(c, cart)
 		if err != nil {
 			return errors.Join(atende.ErrGravacaoNaoAplicada, err)
@@ -150,7 +149,7 @@ func (s *PedidosRoteados) Gravar(ctx context.Context, c escopo.Contato, cart ped
 }
 
 func (s *PedidosRoteados) Listar(ctx context.Context, empresa string) ([]pedidos.Carteira, error) {
-	if _, ok := identidade.Usuario(ctx); !ok {
+	if !s.cliente.administrativo && !s.cliente.integracao {
 		return nil, atende.ErrEscopoSessao
 	}
 	res, err := s.cliente.contatoAdmin(ctx, pedidoContatoAdmin{Recurso: "pedidos", Acao: "listar", Empresa: empresa})

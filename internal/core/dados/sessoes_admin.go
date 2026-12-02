@@ -6,15 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/banco"
+	"go-concierge/internal/escopo"
 	atende "go-concierge/internal/harness/atendimento"
-	"go-concierge/internal/identidade"
 )
 
 const rotaSessaoAdmin = "/interno/dados/v1/sessoes/administrar"
@@ -25,14 +23,12 @@ type sessoesAutorizadas interface {
 }
 
 type pedidoSessaoAdmin struct {
-	Operacao  string                 `json:"operacao"`
-	Acao      string                 `json:"acao"`
-	Prova     string                 `json:"prova"`
-	Permissao acesso.Permissao       `json:"permissao"`
-	Empresa   string                 `json:"empresa"`
-	ID        string                 `json:"id,omitempty"`
-	Limite    int                    `json:"limite,omitempty"`
-	Registro  *atende.RegistroSessao `json:"registro,omitempty"`
+	Operacao string                 `json:"operacao"`
+	Acao     string                 `json:"acao"`
+	Empresa  string                 `json:"empresa"`
+	ID       string                 `json:"id,omitempty"`
+	Limite   int                    `json:"limite,omitempty"`
+	Registro *atende.RegistroSessao `json:"registro,omitempty"`
 }
 
 type respostaSessaoAdmin struct {
@@ -43,52 +39,23 @@ type respostaSessaoAdmin struct {
 	Registros  []atende.RegistroSessao `json:"registros"`
 }
 
-func permissaoSessaoValida(acao string, p acesso.Permissao) bool {
-	switch acao {
-	case "carregar":
-		return p == acesso.ConversasVer || p == acesso.ConversasAtender || p == acesso.PedidosEditar || p == acesso.StudioAvancado
-	case "listar":
-		return p == acesso.ConversasVer
-	case "salvar":
-		return p == acesso.ConversasAtender || p == acesso.PedidosEditar
-	case "remover":
-		return p == acesso.ConversasAtender
-	}
-	return false
-}
-
-func alvoSessao(r atende.RegistroSessao) acesso.Escopo {
-	if r.CondoID != nil {
-		return acesso.EscopoCondominio(r.CompanyID, strconv.Itoa(*r.CondoID))
-	}
-	return acesso.Escopo{Tipo: acesso.TipoAdministradora, ID: r.CompanyID}
-}
-
-func registrarSessoesAdmin(mux *http.ServeMux, store atende.SessaoStore, acessos *AcessosPrivados, token string) {
+func registrarSessoesAdmin(mux *http.ServeMux, store atende.SessaoStore, token string) {
 	mux.HandleFunc("POST "+rotaSessaoAdmin, func(w http.ResponseWriter, r *http.Request) {
 		var p pedidoSessaoAdmin
 		if !lerPedido(w, r, token, limiteSessao, &p) {
 			return
 		}
 		res := respostaSessaoAdmin{Operacao: p.Operacao}
-		if _, err := uuid.Parse(p.Operacao); err != nil || strings.TrimSpace(p.Empresa) == "" || !permissaoSessaoValida(p.Acao, p.Permissao) {
+		if _, err := uuid.Parse(p.Operacao); err != nil || !escopo.EmpresaValida(p.Empresa) {
 			responderSessaoAdmin(w, res, "recusada", http.StatusForbidden)
 			return
 		}
 		ctx, cancelar := context.WithTimeout(r.Context(), prazoSessao)
 		defer cancelar()
 		ctx = atende.ComEscopoSessao(ctx, p.Empresa, uuid.Nil)
-		a, err := acessos.carregarPrincipal(ctx, p.Prova)
-		if err != nil {
-			escrita := p.Acao == "salvar" || p.Acao == "remover"
-			if escrita {
-				err = errors.Join(atende.ErrGravacaoNaoAplicada, err)
-			}
-			responderErroSessaoAdmin(w, res, err, escrita)
-			return
-		}
+		var err error
 		permitir := func(reg atende.RegistroSessao) error {
-			if reg.CompanyID != p.Empresa || !acesso.Permitido(a, p.Permissao, alvoSessao(reg)) {
+			if reg.CompanyID != p.Empresa {
 				return atende.ErrEscopoSessao
 			}
 			return nil
@@ -113,7 +80,7 @@ func registrarSessoesAdmin(mux *http.ServeMux, store atende.SessaoStore, acessos
 			}
 			responderSessaoAdmin(w, res, "lida", http.StatusOK)
 		case "listar":
-			if p.ID != "" || p.Registro != nil || p.Limite < 0 || p.Limite > 1000 || !acesso.Permitido(a, p.Permissao, acesso.Escopo{Tipo: acesso.TipoAdministradora, ID: p.Empresa}) {
+			if p.ID != "" || p.Registro != nil || p.Limite < 0 || p.Limite > 1000 {
 				responderSessaoAdmin(w, res, "recusada", http.StatusForbidden)
 				return
 			}
@@ -165,6 +132,8 @@ func registrarSessoesAdmin(mux *http.ServeMux, store atende.SessaoStore, acessos
 				return
 			}
 			responderSessaoAdmin(w, res, "aplicada", http.StatusOK)
+		default:
+			responderSessaoAdmin(w, res, "recusada", http.StatusForbidden)
 		}
 	})
 }
@@ -191,16 +160,9 @@ func responderErroSessaoAdmin(w http.ResponseWriter, r respostaSessaoAdmin, err 
 }
 
 func (c *Cliente) sessaoAdmin(ctx context.Context, p pedidoSessaoAdmin, escrita bool) (respostaSessaoAdmin, error) {
-	prova, ok := identidade.Prova(ctx)
-	if !ok {
-		return respostaSessaoAdmin{}, errors.Join(atende.ErrGravacaoNaoAplicada, atende.ErrEscopoSessao)
-	}
-	permissao, ok := identidade.Permissao(ctx)
-	if !ok {
-		return respostaSessaoAdmin{}, errors.Join(atende.ErrGravacaoNaoAplicada, atende.ErrEscopoSessao)
-	}
 	if p.Empresa == "" {
 		var err error
+		var ok bool
 		p.Empresa, _, ok = atende.EscopoSessaoDoContexto(ctx)
 		if !ok {
 			err = atende.ErrEscopoSessao
@@ -213,7 +175,7 @@ func (c *Cliente) sessaoAdmin(ctx context.Context, p pedidoSessaoAdmin, escrita 
 	if err != nil {
 		return respostaSessaoAdmin{}, errors.Join(atende.ErrGravacaoNaoAplicada, err)
 	}
-	p.Operacao, p.Prova, p.Permissao = op.String(), prova, acesso.Permissao(permissao)
+	p.Operacao = op.String()
 	var res respostaSessaoAdmin
 	status, enviada, err := requisitarJSON(ctx, c.http, c.base+rotaSessaoAdmin, c.token, p, &res, limiteSessao, limiteSessao, prazoSessao)
 	if err != nil {

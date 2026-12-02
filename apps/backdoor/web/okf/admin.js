@@ -1,5 +1,5 @@
 /* Concierge · Admin e Backdoor — o mapeamento: administradoras → condomínios → casos de uso e payloads de recursos.
-   Admin (body[data-modo=admin]): a administradora, só os seus condomínios (RLS; o seletor emula o login).
+   Admin (body[data-modo=admin]): filtro por administradora e seus condomínios.
    Backdoor (body[data-modo=backdoor]): a Superlógica, tudo: administradoras, condomínios, payload por condomínio. */
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
@@ -14,7 +14,7 @@
   try { admGuardada = localStorage.getItem('okf.administradora') || ''; } catch (e) { /* sem storage */ }
   const estado = { m: null, adms: [], adm: admGuardada, casos: [], recursos: [], papeis: [], secao: secaoPadrao(), condoPayload: PADRAO, condo: null };
 
-  // no Admin toda chamada leva a administradora "logada": o servidor recorta o que volta
+  // no Admin toda chamada usa a administradora selecionada como filtro
   function url(caminho, params = {}) {
     const q = new URLSearchParams(params);
     if (MODO === 'admin' && estado.adm) q.set('administradora', estado.adm);
@@ -43,7 +43,7 @@
     let r = await api(url('/api/admin/estado'));
     estado.adms = r.administradoras || [];
     if (MODO === 'admin' && estado.adms.length && !estado.adms.some((a) => a.id === estado.adm)) {
-      // sem administradora "logada" (ou ela sumiu): entra como a primeira
+      // sem administradora selecionada (ou ela sumiu): usa a primeira
       estado.adm = estado.adms[0].id;
       try { localStorage.setItem('okf.administradora', estado.adm); } catch (e) { /* sem storage */ }
       r = await api(url('/api/admin/estado'));
@@ -157,7 +157,7 @@
   $('#formCondo')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    // no Admin o condomínio é sempre da administradora logada; no Backdoor, do select
+    // no Admin o condomínio é da administradora selecionada; no Backdoor, do select
     const administradora_id = f.administradora_id ? f.administradora_id.value : estado.adm;
     try {
       const r = await api(url('/api/admin/condominio'), { method: f.id.readOnly ? 'PUT' : 'POST', body: JSON.stringify({ nome: f.nome.value.trim(), id: f.id.value.trim(), administradora_id, account: f.account.value.trim(), company_id: f.company_id.value.trim(), tenant: f.tenant.value.trim() }) });
@@ -448,7 +448,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ['drawerCondo', 'drawerHab', 'drawerAdm', 'drawerPayload'].forEach((id) => { const el = $('#' + id); if (el) el.hidden = true; }); });
   $('#btnRecarregar').addEventListener('click', () => carregar().then(() => toast('relido')).catch((err) => toast(err.message, true)));
 
-  // ?adm=<id> na URL do Admin: entrar como aquela administradora (link do Backdoor)
+  // ?adm=<id> na URL do Admin seleciona a administradora (link do Backdoor)
   const admURL = new URLSearchParams(location.search).get('adm');
   if (MODO === 'admin' && admURL) { estado.adm = admURL; try { localStorage.setItem('okf.administradora', admURL); } catch (e) { /* sem storage */ } }
 

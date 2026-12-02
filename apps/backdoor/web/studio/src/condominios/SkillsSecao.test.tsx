@@ -1,14 +1,14 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json, responderCom } from '@/test/fetchFalso';
-import { estadoFalso, gestor, rotasBase } from './estadoFalso';
+import { estadoFalso, rotasBase } from './estadoFalso';
 import { abrirCondominio, gravador } from './paginaDeTeste';
 
 const estadoBase = structuredClone(estadoFalso);
 const condoBase = estadoBase.mapeamento.condominios[0];
 if (!condoBase) throw new Error('fixture sem condomínio');
 condoBase.id = '101';
-const rotas = () => ({ ...rotasBase(gestor), 'GET /api/admin/estado': () => json(estadoBase) });
+const rotas = () => ({ ...rotasBase(), 'GET /api/admin/estado': () => json(estadoBase) });
 
 describe('conteúdo por skill', () => {
   it('abreOrientacoesEAjustesSemControlesDeAtivacao', async () => {
@@ -32,7 +32,7 @@ describe('conteúdo por skill', () => {
     };
     const { corpos, handlers } = gravador('PUT /api/admin/orientacao');
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(estado),
       ...handlers,
     });
@@ -61,7 +61,7 @@ describe('conteúdo por skill', () => {
     estado.mapeamento.payloads = { '101': { 'horario-portaria': { horario: '8h às 20h' } } };
     const { corpos, handlers } = gravador('PUT /api/admin/ajustes');
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(estado),
       ...handlers,
     });

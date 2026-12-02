@@ -22,8 +22,6 @@ func handlerComAdminDeTeste(t *testing.T) http.Handler {
 	s := servidorDeTeste(t, func(string) {})
 	s.admin = admin.NovaEmMemoria()
 	// o estado do Admin é protegido: o usuário padrão do modo dev é o admin da Superlógica
-	s.autenticador = autenticadorDev{padrao: "admin"}
-	s.acessos = acessosFake{atribuicoes: usuariosTeste(), mapeamento: s.admin}
 	mux := http.NewServeMux()
 	s.rotasAdmin(mux)
 	s.rotasStudio(mux)

@@ -33,7 +33,6 @@ type Props = {
   recurso: Ferramenta;
   nomeDoCondominio: string;
   payload: Record<string, Valor>;
-  podeEditar: boolean;
   gravando: boolean;
   onSalvar: (pares: readonly ParDoPayload[]) => void;
   onLimpar: () => void;
@@ -46,7 +45,6 @@ export function PayloadDoCondominioDrawer({
   recurso,
   nomeDoCondominio,
   payload,
-  podeEditar,
   gravando,
   onSalvar,
   onLimpar,
@@ -57,7 +55,7 @@ export function PayloadDoCondominioDrawer({
     resolver: zodResolver(EsquemaDoFormulario),
     defaultValues: { pares: payloadEmPares(payload) },
   });
-  const travado = !podeEditar || gravando;
+  const travado = gravando;
   const titulo = tituloDe(recurso);
 
   return (

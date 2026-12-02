@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { entrarComo } from './devUsuario';
 
 // Seed fixa: falha sempre reproduz igual. 60 s de cliques em elementos clicáveis visíveis.
 function mulberry32(seed: number): () => number {
@@ -23,7 +22,6 @@ test('sixtySecondsOfSeededRandomClicksProduceNoConsoleErrors', async ({ page }) 
   });
   page.on('pageerror', (erro) => erros.push(String(erro)));
 
-  await entrarComo(page, 'admin-superlogica');
   await page.goto('/studio/');
   await page.waitForLoadState('networkidle');
 

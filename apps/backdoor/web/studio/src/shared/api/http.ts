@@ -1,7 +1,5 @@
 import { z } from 'zod';
 
-export const CHAVE_USUARIO_DEV = 'studio.usuarioDev';
-
 const TIMEOUT_MS = 15_000;
 const MENSAGEM_ERRO_PADRAO = 'Não deu para falar com o servidor.';
 
@@ -59,7 +57,7 @@ export function apiEnviar<S extends z.ZodType>(
   return requisitar(metodo, caminho, corpoJson, schema, envio);
 }
 
-/** Corpo binário (ex.: zip): mesmo tratamento de erro, usuário de dev e timeout do cliente JSON. */
+/** Corpo binário (ex.: zip): mesmo tratamento de erro e timeout do cliente JSON. */
 export function apiEnviarBinario<S extends z.ZodType>(
   metodo: 'POST' | 'PUT',
   caminho: string,
@@ -134,18 +132,7 @@ function erroDeRede(cause: unknown): ApiError {
 function montarCabecalhos(tipoDoCorpo: string | null): Headers {
   const cabecalhos = new Headers({ Accept: 'application/json' });
   if (tipoDoCorpo) cabecalhos.set('Content-Type', tipoDoCorpo);
-  const usuario = lerUsuarioDev();
-  if (usuario) cabecalhos.set('X-Dev-Usuario', usuario);
   return cabecalhos;
-}
-
-export function lerUsuarioDev(): string | null {
-  try {
-    return localStorage.getItem(CHAVE_USUARIO_DEV);
-  } catch (cause) {
-    console.warn('ler usuário de desenvolvimento:', cause);
-    return null;
-  }
 }
 
 async function lerJson(resposta: Response): Promise<unknown> {

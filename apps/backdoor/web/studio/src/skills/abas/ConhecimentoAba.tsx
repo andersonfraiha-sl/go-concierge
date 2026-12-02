@@ -48,7 +48,7 @@ function renderDocumento(documento: Arquivo, ctx: ContextoDoArquivo): ReactNode 
       agente={ctx.caminhoDoAgente}
       caminho={documento.caminho}
       titulo={tituloDoDocumento(documento.caminho)}
-      editavel={ctx.editavel}
+      editavel
       onExcluir={ctx.onExcluir}
       descartar={ctx.descartar}
     />

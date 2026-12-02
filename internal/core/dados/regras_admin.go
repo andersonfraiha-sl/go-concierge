@@ -8,10 +8,9 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/regras"
+	"go-concierge/internal/escopo"
 	atende "go-concierge/internal/harness/atendimento"
-	"go-concierge/internal/identidade"
 )
 
 const rotaRegrasAdministrativas = "/interno/dados/v1/regras/administrar"
@@ -25,22 +24,31 @@ type RegrasAdministrativas interface {
 	Salvar(context.Context, regras.RegraGravada, int) (regras.RegraGravada, error)
 	SalvarVarias(context.Context, []regras.RegraGravada, []int) ([]regras.RegraGravada, error)
 }
-type RegrasHTTP struct{ cliente *Cliente }
+type RegrasHTTP struct {
+	cliente *Cliente
+	runtime *Cliente
+}
 
-func NovasRegrasAdministrativas(c *Cliente) *RegrasHTTP { return &RegrasHTTP{cliente: c} }
+func NovasRegrasAdministrativas(c *Cliente, runtime ...*Cliente) *RegrasHTTP {
+	r := &RegrasHTTP{cliente: c, runtime: c}
+	if len(runtime) > 0 && runtime[0] != nil {
+		r.runtime = runtime[0]
+	}
+	return r
+}
 func (c *RegrasHTTP) Ativas(ctx context.Context) ([]regras.RegraGravada, error) {
-	return c.cliente.Ativas(ctx)
+	return c.runtime.Ativas(ctx)
 }
 func (c *RegrasHTTP) ObservarAlteracoes(f func([]regras.RegraGravada)) {
-	c.cliente.ObservarAlteracoes(f)
+	c.runtime.ObservarAlteracoes(f)
 }
 
 type pedidoRegrasAdmin struct {
-	Operacao, Prova, Acao, ID, Depois string
-	Versao, Limite                    int
-	IDs                               []string
-	Regras                            []regras.RegraGravada
-	Versoes                           []int
+	Operacao, Acao, ID, Depois string
+	Versao, Limite             int
+	IDs                        []string
+	Regras                     []regras.RegraGravada
+	Versoes                    []int
 }
 type respostaRegrasAdmin struct {
 	Operacao, Resultado string
@@ -49,43 +57,20 @@ type respostaRegrasAdmin struct {
 	Versoes             map[string]int
 }
 
-func podeImportarRegras(a acesso.Acesso) bool {
-	if acesso.Permitido(a, acesso.GanchosEditar, acesso.Escopo{Tipo: acesso.TipoSuperlogica}) {
-		return true
+func alvoRegraValido(r regras.RegraGravada) bool {
+	if r.AdministradoraID != "" && !escopo.EmpresaValida(r.AdministradoraID) || len(r.Condominios) > 0 && !escopo.EmpresaValida(r.AdministradoraID) {
+		return false
 	}
-	fixa := a.Implantacao.AdministradoraFixa
-	return fixa != "" && acesso.Permitido(a, acesso.StudioAvancado, acesso.Escopo{Tipo: acesso.TipoAdministradora, ID: fixa})
-}
-func podeAlvoRegra(a acesso.Acesso, r regras.RegraGravada, historico bool) bool {
-	alvo := regras.Alvo{Administradora: r.AdministradoraID, Condominios: r.Condominios}
-	alvos := []acesso.Escopo{}
-	if len(alvo.Condominios) > 0 {
-		for _, c := range alvo.Condominios {
-			if _, err := strconv.Atoi(c); err != nil {
-				return false
-			}
-			alvos = append(alvos, acesso.EscopoCondominio(alvo.Administradora, c))
-		}
-	} else if alvo.Administradora != "" {
-		alvos = append(alvos, acesso.Escopo{Tipo: acesso.TipoAdministradora, ID: alvo.Administradora})
-	} else if a.Implantacao.AdministradoraFixa != "" {
-		alvos = append(alvos, acesso.Escopo{Tipo: acesso.TipoAdministradora, ID: a.Implantacao.AdministradoraFixa})
-	} else {
-		alvos = append(alvos, acesso.Escopo{Tipo: acesso.TipoSuperlogica})
-	}
-	for _, e := range alvos {
-		if historico {
-			if !acesso.Permitido(a, acesso.GanchosEditar, e) && !acesso.Permitido(a, acesso.GanchosHistorico, e) {
-				return false
-			}
-		} else if !acesso.Permitido(a, acesso.GanchosEditar, e) && !(a.Implantacao.AdministradoraFixa != "" && acesso.Permitido(a, acesso.StudioAvancado, e)) {
+	for _, c := range r.Condominios {
+		n, err := strconv.Atoi(c)
+		if err != nil || strconv.Itoa(n) != c || !escopo.CondominioValido(&n) {
 			return false
 		}
 	}
 	return true
 }
 
-func registrarRegrasAdministrativas(mux *http.ServeMux, repo RegrasAdministrativas, acessos *AcessosPrivados, token string) {
+func registrarRegrasAdministrativas(mux *http.ServeMux, repo RegrasAdministrativas, token string) {
 	mux.HandleFunc("POST "+rotaRegrasAdministrativas, func(w http.ResponseWriter, r *http.Request) {
 		var p pedidoRegrasAdmin
 		if !lerPedido(w, r, token, limiteTurno, &p) {
@@ -103,25 +88,15 @@ func registrarRegrasAdministrativas(mux *http.ServeMux, repo RegrasAdministrativ
 		}
 		ctx, cancelar := context.WithTimeout(r.Context(), prazoRegras)
 		defer cancelar()
-		a, err := acessos.carregarPrincipal(ctx, p.Prova)
-		if err != nil {
-			if !errors.Is(err, atende.ErrEscopoSessao) {
-				res.Resultado, status = "indisponivel", http.StatusServiceUnavailable
-			}
-			return
-		}
-		global := acesso.Permitido(a, acesso.GanchosEditar, acesso.Escopo{Tipo: acesso.TipoSuperlogica})
+		var err error
 		escrita := p.Acao == "salvar"
 		switch p.Acao {
 		case "ler":
-			if !global {
-				return
-			}
 			var v regras.RegraGravada
 			v, err = repo.Ler(ctx, p.ID)
 			res.Regras = []regras.RegraGravada{v}
 		case "listar":
-			if !global || p.Limite < 1 || p.Limite > 200 {
+			if p.Limite < 1 || p.Limite > 200 {
 				return
 			}
 			res.Regras, err = repo.Listar(ctx, p.Depois, p.Limite)
@@ -134,13 +109,13 @@ func registrarRegrasAdministrativas(mux *http.ServeMux, repo RegrasAdministrativ
 			if err == nil {
 				var def regras.Regra
 				def, err = regras.Decodificar(v.Definicao)
-				if err == nil && !podeAlvoRegra(a, regras.RegraGravada{AdministradoraID: def.Alvo.Administradora, Condominios: def.Alvo.Condominios}, true) {
+				if err == nil && !alvoRegraValido(regras.RegraGravada{AdministradoraID: def.Alvo.Administradora, Condominios: def.Alvo.Condominios}) {
 					return
 				}
 				res.Versao = &v
 			}
 		case "versoes":
-			if !podeImportarRegras(a) || len(p.IDs) > 1000 {
+			if len(p.IDs) > 1000 {
 				return
 			}
 			for _, id := range p.IDs {
@@ -149,7 +124,7 @@ func registrarRegrasAdministrativas(mux *http.ServeMux, repo RegrasAdministrativ
 					err = e
 					break
 				}
-				if e == nil && !podeAlvoRegra(a, v, false) {
+				if e == nil && (!alvoRegraValido(v) || regras.ValidarIdentidadeDaRegra(v) != nil) {
 					return
 				}
 			}
@@ -157,11 +132,11 @@ func registrarRegrasAdministrativas(mux *http.ServeMux, repo RegrasAdministrativ
 				res.Versoes, err = repo.VersoesAtuais(ctx, p.IDs)
 			}
 		case "salvar":
-			if !podeImportarRegras(a) || len(p.Regras) == 0 || len(p.Regras) > 1000 || len(p.Regras) != len(p.Versoes) {
+			if len(p.Regras) == 0 || len(p.Regras) > 1000 || len(p.Regras) != len(p.Versoes) {
 				return
 			}
 			for i, v := range p.Regras {
-				if !podeAlvoRegra(a, v, false) {
+				if !alvoRegraValido(v) || regras.ValidarIdentidadeDaRegra(v) != nil {
 					return
 				}
 				anterior, e := repo.Ler(ctx, v.ID)
@@ -169,10 +144,10 @@ func registrarRegrasAdministrativas(mux *http.ServeMux, repo RegrasAdministrativ
 					err = e
 					break
 				}
-				if e == nil && !podeAlvoRegra(a, anterior, false) {
+				if e == nil && (!alvoRegraValido(anterior) || regras.ValidarIdentidadeDaRegra(anterior) != nil) {
 					return
 				}
-				p.Regras[i].AlteradaPor = a.UsuarioID
+				p.Regras[i].AlteradaPor = ""
 			}
 			if err != nil {
 				res.Resultado, status = "nao_aplicada", http.StatusServiceUnavailable
@@ -203,15 +178,11 @@ func registrarRegrasAdministrativas(mux *http.ServeMux, repo RegrasAdministrativ
 }
 
 func (c *RegrasHTTP) executar(ctx context.Context, p pedidoRegrasAdmin) (respostaRegrasAdmin, error) {
-	prova, ok := identidade.Prova(ctx)
-	if !ok {
-		return respostaRegrasAdmin{}, atende.ErrEscopoSessao
-	}
 	op, err := uuid.NewRandom()
 	if err != nil {
 		return respostaRegrasAdmin{}, err
 	}
-	p.Prova, p.Operacao = prova, op.String()
+	p.Operacao = op.String()
 	var res respostaRegrasAdmin
 	cli := c.cliente
 	status, enviada, err := requisitarJSON(ctx, cli.http, cli.base+rotaRegrasAdministrativas, cli.token, p, &res, limiteTurno, limiteTurno, prazoRegras)

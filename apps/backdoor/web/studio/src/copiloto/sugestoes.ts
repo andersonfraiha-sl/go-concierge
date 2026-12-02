@@ -1,33 +1,4 @@
-import { type Eu, pode, podeNoCatalogo } from '@/acesso/eu';
 import type { ContextoDoCopiloto, Tela, TipoDeOperacao } from './contratos';
-
-type Alcance = 'catalogo' | 'condominio';
-
-type Regra = {
-  readonly permissao: Parameters<typeof pode>[1];
-  readonly alcance: Alcance;
-};
-
-// Espelho de `regras` em internal/copiloto/operacoes.go. Uma sugestão só aparece quando o
-// servidor aceitaria a operação que ela propõe — manter os dois em sincronia.
-const REGRAS: Readonly<Record<TipoDeOperacao, Regra>> = {
-  preencher_textos: { permissao: 'skills.editar_textos', alcance: 'catalogo' },
-  trocar_fluxo: { permissao: 'skills.editar_fluxo', alcance: 'catalogo' },
-  criar_skill: { permissao: 'skills.criar', alcance: 'catalogo' },
-  excluir_skill: { permissao: 'skills.excluir', alcance: 'catalogo' },
-  habilitar_skill: { permissao: 'condominios.habilitar', alcance: 'condominio' },
-  orientar: { permissao: 'condominios.habilitar', alcance: 'condominio' },
-  ajustar: { permissao: 'condominios.habilitar', alcance: 'condominio' },
-  editar_persona: { permissao: 'skills.editar_textos', alcance: 'catalogo' },
-  editar_arquivo: { permissao: 'studio.avancado', alcance: 'catalogo' },
-};
-
-function podeAplicar(eu: Eu, tipo: TipoDeOperacao): boolean {
-  const regra = REGRAS[tipo];
-  return regra.alcance === 'catalogo'
-    ? podeNoCatalogo(eu, regra.permissao)
-    : pode(eu, regra.permissao);
-}
 
 type Sugestao = {
   readonly texto: string;
@@ -73,10 +44,8 @@ const SUGESTOES_POR_TELA: Readonly<Record<Tela, readonly Sugestao[]>> = {
   ],
 };
 
-/** Até 3 sugestões para a tela do contexto, só o que `eu` pode de fato pedir. */
-export function sugestoesPara(contexto: ContextoDoCopiloto, eu: Eu): string[] {
+export function sugestoesPara(contexto: ContextoDoCopiloto): string[] {
   return SUGESTOES_POR_TELA[contexto.tela]
-    .filter((sugestao) => sugestao.operacao === undefined || podeAplicar(eu, sugestao.operacao))
     .slice(0, LIMITE_DE_SUGESTOES)
     .map((sugestao) => sugestao.texto);
 }
@@ -88,7 +57,6 @@ const SUGESTOES_DO_HUB_VAZIO = [
   'Crie uma skill para reservar o salão',
 ] as const;
 
-/** Hub sem skills: só quem pode criar skill recebe as sugestões. */
-export function sugestoesDoHubVazio(eu: Eu): readonly string[] {
-  return podeAplicar(eu, 'criar_skill') ? SUGESTOES_DO_HUB_VAZIO : [];
+export function sugestoesDoHubVazio(): readonly string[] {
+  return SUGESTOES_DO_HUB_VAZIO;
 }

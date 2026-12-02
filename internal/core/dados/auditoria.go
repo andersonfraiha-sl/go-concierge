@@ -20,7 +20,6 @@ import (
 	"go-concierge/internal/escopo"
 	atende "go-concierge/internal/harness/atendimento"
 	"go-concierge/internal/harness/ganchos/auditoria"
-	"go-concierge/internal/identidade"
 )
 
 const rotaGravarAuditoria = "/interno/dados/v1/auditoria/gravar"
@@ -166,7 +165,7 @@ func (c *Cliente) GravarAuditoria(ctx context.Context, linhas []auditoria.Linha)
 	if len(linhas) == 0 {
 		return nil
 	}
-	if _, ok := identidade.Usuario(ctx); ok {
+	if c.administrativo {
 		return c.gravarAuditoriaAdmin(ctx, linhas)
 	}
 	empresa, canal, err := escopoDaSessao(ctx)

@@ -8,15 +8,6 @@ import { RegrasGeraisCard } from './RegrasGeraisCard';
 const caminho = 'rules/memoria-do-morador.md';
 function rotas(corpos: unknown[]) {
   return {
-    'GET /api/eu': () =>
-      json({
-        id: 'u1',
-        nome: 'Ana',
-        papel: 'construtor',
-        permissoes: ['skills.ler', 'skills.editar_textos'],
-        administradoraId: null,
-        dev: false,
-      }),
     'GET /api/agente': () =>
       json({
         agente: {
@@ -58,26 +49,6 @@ describe('Memória do morador', () => {
     expect(
       screen.queryByRole('button', { name: 'Excluir Memoria do morador' }),
     ).not.toBeInTheDocument();
-  });
-
-  it('mantém a política somente para leitura sem permissão de edição', async () => {
-    const corpos: unknown[] = [];
-    responderCom({
-      ...rotas(corpos),
-      'GET /api/eu': () =>
-        json({
-          id: 'u2',
-          nome: 'Gestor',
-          papel: 'gestor',
-          permissoes: ['skills.ler'],
-          administradoraId: 'adm-1',
-          dev: false,
-        }),
-    });
-    renderComProvedores(<RegrasGeraisCard assistente="concierge" />);
-    const campo = await screen.findByRole('textbox', { name: 'Memória do morador' });
-    expect(campo).toHaveAttribute('aria-readonly', 'true');
-    expect(corpos).toHaveLength(0);
   });
 
   it('pede escolha após edição concorrente e salva com a nova versão', async () => {

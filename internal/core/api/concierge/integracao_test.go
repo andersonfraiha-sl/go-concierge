@@ -1,6 +1,7 @@
 package conciergeapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,6 +14,9 @@ import (
 	"go-concierge/internal/core/administracao/regras"
 	"go-concierge/internal/core/banco/bancotest"
 	"go-concierge/internal/core/catalogo"
+	"go-concierge/internal/core/dados"
+	"go-concierge/internal/harness/pedidos"
+	"go-concierge/internal/identidade"
 )
 
 const chaveDeTeste = "chave-de-integracao-com-32-caracteres!"
@@ -25,6 +29,22 @@ func ambienteDeIntegracao(t *testing.T) ambienteRotas {
 	b := bancotest.Novo(t)
 	amb.s.banco, amb.s.regras = b, regras.NovoPostgres(b.Ent)
 	amb.s.chaveDeIntegracao = []byte(chaveDeTeste)
+	autoridade, err := identidade.NovaAutoridade()
+	if err != nil {
+		t.Fatal(err)
+	}
+	operacoes := dados.NovasOperacoesAdministrativas(autoridade.Verificador(), amb.s.implantacao).ComContatos(amb.s.memorias, pedidos.NovoFake())
+	servidor, runtime, _, err := dados.IniciarConfigurado(dados.Config{Turno: dados.NovoGravadorPostgres(b), Regras: amb.s.regras, AdministracaoPrivada: operacoes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = servidor.Fechar(context.Background()) })
+	amb.s.autoridade = autoridade
+	amb.s.regras = dados.NovasRegrasAdministrativas(servidor.ClienteAdministrativo(), runtime)
+	amb.s.memorias = dados.NovasMemorias(servidor.ClienteAdministrativo())
+	amb.s.memoriasIntegracao = dados.NovasMemorias(servidor.ClienteIntegracao())
+	amb.s.pedidosAdmin = dados.NovosPedidos(servidor.ClienteAdministrativo())
+	amb.s.pedidosIntegracao = dados.NovosPedidos(servidor.ClienteIntegracao())
 	amb.handler = amb.s.rotear(nil)
 	return amb
 }
@@ -35,7 +55,6 @@ func pedirPacote(amb ambienteRotas, url, autorizacao string) *httptest.ResponseR
 		r.Header.Set("Authorization", autorizacao)
 	}
 	// usuário de dev válido: a rota não pode aceitá-lo no lugar da chave
-	r.Header.Set("X-Dev-Usuario", "admin")
 	w := httptest.NewRecorder()
 	amb.handler.ServeHTTP(w, r)
 	return w
@@ -92,7 +111,7 @@ func TestPacoteTrazCatalogoMapeamentoEGanchos(t *testing.T) {
 	if len(p.Mapeamento.Administradoras) != 2 || len(p.Mapeamento.Condominios) != 2 {
 		t.Errorf("mapeamento sem recorte quer 2 administradoras e 2 condomínios: %+v", p.Mapeamento)
 	}
-	if len(p.Papeis) != 4 || len(p.Ganchos.Fixos) == 0 || p.Ganchos.Regras == nil {
+	if len(p.Papeis) != 0 || len(p.Ganchos.Fixos) == 0 || p.Ganchos.Regras == nil {
 		t.Errorf("papéis %d, fixos %d, regras %v", len(p.Papeis), len(p.Ganchos.Fixos), p.Ganchos.Regras)
 	}
 	persona := conteudoDe(p.Arquivos, "agentes/concierge/persona.md")
@@ -174,10 +193,10 @@ func TestArquivosDoCatalogo(t *testing.T) {
 }
 
 func TestValidarConfigRecusaChaveDeIntegracaoCurta(t *testing.T) {
-	if err := validarConfig(Config{Ambiente: "dev", AuthMode: "dev", IntegracaoChave: "curta"}); !errors.Is(err, errChaveDeIntegracaoCurta) {
+	if err := validarConfig(Config{Ambiente: "dev", IntegracaoChave: "curta"}); !errors.Is(err, errChaveDeIntegracaoCurta) {
 		t.Fatalf("chave curta: veio %v", err)
 	}
-	if err := validarConfig(Config{Ambiente: "dev", AuthMode: "dev", IntegracaoChave: chaveDeTeste}); err != nil {
+	if err := validarConfig(Config{Ambiente: "dev", IntegracaoChave: chaveDeTeste}); err != nil {
 		t.Fatalf("chave boa: veio %v", err)
 	}
 }

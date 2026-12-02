@@ -30,6 +30,8 @@ case "${1:-}" in
     eval "$GO" sh -c "'! gofmt -l . | grep . && go vet ./... && go test -p 1 ./... && go run golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK ./...'"
     ;;
   --run)
+    CONSOLE_DADOS_CHAVE_LOCAL=$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]')
+    export CONSOLE_DADOS_CHAVE_LOCAL
     docker compose up -d --build
     echo "Backdoor: http://127.0.0.1:8091/studio/ · Console: http://127.0.0.1:8092/console · Concierge: http://127.0.0.1:8090"
     ;;

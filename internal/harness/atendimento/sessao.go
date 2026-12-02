@@ -230,7 +230,7 @@ func (s *Sessoes) carregar(ctx context.Context, id string) (*Sessao, bool, error
 	if ausente {
 		return nil, false, nil
 	}
-	r, ok, err := s.store.Carregar(ctx, id)
+	r, ok, err := s.storeDoContexto(ctx).Carregar(ctx, id)
 	if err != nil || !ok {
 		return nil, false, err
 	}
@@ -269,7 +269,7 @@ func (s *Sessoes) persistirBloqueado(ctx context.Context, sess *Sessao) error {
 	}
 	r, err := sess.Registro()
 	if err == nil {
-		err = s.store.Salvar(ctx, r)
+		err = s.storeDoContexto(ctx).Salvar(ctx, r)
 	}
 	if err != nil {
 		if errors.Is(err, ErrGravacaoIncerta) {
@@ -313,7 +313,7 @@ func (s *Sessoes) invalidarBloqueado(sess *Sessao, err error) {
 // Lista devolve as sessões da administradora (vazia = todas), mais recentes primeiro:
 // as do store e as que ainda só existem neste processo, na versão viva do cache.
 func (s *Sessoes) Lista(ctx context.Context, administradoraID string) ([]*Sessao, error) {
-	regs, err := s.store.Listar(ctx, administradoraID, limiteLista)
+	regs, err := s.storeDoContexto(ctx).Listar(ctx, administradoraID, limiteLista)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +362,7 @@ func (s *Sessoes) Remover(ctx context.Context, id string) error {
 		id = sess.ID
 		atual = sess
 	}
-	if err := s.store.Remover(ctx, id); err != nil {
+	if err := s.storeDoContexto(ctx).Remover(ctx, id); err != nil {
 		if atual != nil && (errors.Is(err, ErrGravacaoIncerta)) {
 			registro, registroErr := atual.Registro()
 			atual.reterPendente(registro, escopo.Contato{}, nil, nil, errors.Join(ErrGravacaoIncerta, err, registroErr))

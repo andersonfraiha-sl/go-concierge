@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/banco/ent"
 	"go-concierge/internal/core/banco/ent/ganchosauditoria"
 	"go-concierge/internal/core/banco/ent/predicate"
+	"go-concierge/internal/escopo"
 	"go-concierge/internal/harness/ganchos"
 	"strings"
 	"time"
@@ -113,7 +113,7 @@ func predicadosDe(esc Escopo, f Filtro, depois *Cursor) ([]predicate.GanchosAudi
 	if !esc.Tudo {
 		permissoes := []predicate.GanchosAuditoria{ganchosauditoria.AdministradoraIDIn(esc.Administradoras...)}
 		for _, chave := range esc.Condominios {
-			company, condo, ok := acesso.CondominioDoEscopo(acesso.Escopo{Tipo: acesso.TipoCondominio, ID: chave})
+			company, condo, ok := escopo.CondominioDaChave(chave)
 			if ok {
 				permissoes = append(permissoes, ganchosauditoria.And(ganchosauditoria.AdministradoraIDEQ(company), ganchosauditoria.CondominioIDEQ(condo)))
 			}

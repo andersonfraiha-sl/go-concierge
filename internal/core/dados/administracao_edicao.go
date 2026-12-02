@@ -9,18 +9,15 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"go-concierge/internal/acesso"
 	adminpg "go-concierge/internal/core/dados/postgres/admin"
 	atende "go-concierge/internal/harness/atendimento"
 	admin "go-concierge/internal/harness/configuracao"
-	"go-concierge/internal/identidade"
 )
 
 const rotaEdicaoAdministracao = "/interno/dados/v1/administracao/editar"
 
 type pedidoEdicaoAdministracao struct {
 	Operacao   string
-	Prova      string
 	Acao       string
 	Alvo       admin.Alvo
 	Orientacao admin.Orientacao
@@ -29,7 +26,7 @@ type pedidoEdicaoAdministracao struct {
 	Ajustes    map[string]map[string]any
 }
 
-func registrarEdicaoAdministracao(mux *http.ServeMux, store admin.Repositorio, acessos *AcessosPrivados, token string) {
+func registrarEdicaoAdministracao(mux *http.ServeMux, store admin.Repositorio, token string) {
 	mux.HandleFunc("POST "+rotaEdicaoAdministracao, func(w http.ResponseWriter, r *http.Request) {
 		var p pedidoEdicaoAdministracao
 		if !lerPedido(w, r, token, limiteTurno, &p) {
@@ -47,13 +44,6 @@ func registrarEdicaoAdministracao(mux *http.ServeMux, store admin.Repositorio, a
 		}
 		ctx, cancelar := context.WithTimeout(r.Context(), prazoAdministracao)
 		defer cancelar()
-		principal, err := acessos.carregarPrincipal(ctx, p.Prova)
-		if err != nil {
-			if !errors.Is(err, atende.ErrEscopoSessao) {
-				res.Resultado, status = "indisponivel", http.StatusServiceUnavailable
-			}
-			return
-		}
 		var condo *int
 		if p.Alvo.Condominio != "" && p.Alvo.Condominio != admin.Padrao {
 			n, e := strconv.Atoi(p.Alvo.Condominio)
@@ -62,14 +52,10 @@ func registrarEdicaoAdministracao(mux *http.ServeMux, store admin.Repositorio, a
 			}
 			condo = &n
 		}
-		alvo, err := alvoAdministracao(p.Alvo.Dona, condo)
-		permissao := acesso.CondominiosHabilitar
-		if p.Acao == "payload" {
-			permissao = acesso.FerramentasEditar
-		}
-		if err != nil || !acesso.Permitido(principal, permissao, alvo) {
+		if err := validarAlvoAdministracao(p.Alvo.Dona, condo); err != nil {
 			return
 		}
+		var err error
 		var m admin.Mapeamento
 		switch p.Acao {
 		case "orientacao":
@@ -107,15 +93,11 @@ func registrarEdicaoAdministracao(mux *http.ServeMux, store admin.Repositorio, a
 }
 
 func (a *AdministracaoHTTP) editar(ctx context.Context, p pedidoEdicaoAdministracao) (admin.Mapeamento, error) {
-	prova, ok := identidade.Prova(ctx)
-	if !ok {
-		return admin.Mapeamento{}, atende.ErrEscopoSessao
-	}
 	op, err := uuid.NewRandom()
 	if err != nil {
 		return admin.Mapeamento{}, errors.Join(atende.ErrGravacaoNaoAplicada, err)
 	}
-	p.Prova, p.Operacao = prova, op.String()
+	p.Operacao = op.String()
 	var res respostaAdministracao
 	c := a.cliente
 	status, enviada, err := requisitarJSON(ctx, c.http, c.base+rotaEdicaoAdministracao, c.token, p, &res, limiteTurno, limiteTurno, prazoAdministracao)

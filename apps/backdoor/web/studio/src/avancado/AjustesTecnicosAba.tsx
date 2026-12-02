@@ -39,13 +39,9 @@ const origemDe = (estado: Estado, condominio: string, recurso: string): Origem =
   return herda ? 'herdado' : null;
 };
 
-export function AjustesTecnicosAba({ editar }: { editar: boolean }): ReactNode {
+export function AjustesTecnicosAba(): ReactNode {
   const consulta = useEstado();
-  return (
-    <ComEstado consulta={consulta}>
-      {(estado) => <Conteudo estado={estado} editar={editar} />}
-    </ComEstado>
-  );
+  return <ComEstado consulta={consulta}>{(estado) => <Conteudo estado={estado} />}</ComEstado>;
 }
 
 type Opcao = { id: string; nome: string; escopo: Escopo; condominio: string };
@@ -70,7 +66,7 @@ function opcoesDeConteudo(estado: Estado, escopo: Escopo): Opcao[] {
   ];
 }
 
-function Conteudo({ estado, editar }: { estado: Estado; editar: boolean }): ReactNode {
+function Conteudo({ estado }: { estado: Estado }): ReactNode {
   const escopo = useEscopo() ?? null;
   const opcoes = opcoesDeConteudo(estado, escopo);
   const [selecionado, setSelecionado] = useState<string>();
@@ -117,7 +113,6 @@ function Conteudo({ estado, editar }: { estado: Estado; editar: boolean }): Reac
                 recurso={aberto}
                 nomeDoCondominio={alvo.nome}
                 payload={configurado.mapeamento.payloads[condominio]?.[aberto.name] ?? {}}
-                podeEditar={editar}
                 gravando={gravando}
                 onSalvar={(pares) => void gravar(aberto, pares, false)}
                 onLimpar={() => void gravar(aberto, [], true)}

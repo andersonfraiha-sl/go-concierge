@@ -96,7 +96,7 @@ func TestErroDoBancoSaiComAPilhaDoStore(t *testing.T) {
 	amb.s.registro = novoRegistro(&saida)
 	amb.handler = amb.s.rotear(nil)
 
-	if w := amb.pedir(t, "admin-superlogica", "GET", "/api/admin/estado", ""); w.Code != http.StatusInternalServerError {
+	if w := amb.pedir(t, "GET", "/api/admin/estado", ""); w.Code != http.StatusInternalServerError {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}
 	var erros []map[string]any
@@ -112,7 +112,7 @@ func TestErroDoBancoSaiComAPilhaDoStore(t *testing.T) {
 	if !strings.Contains(pilha, "go-concierge/internal/core/dados/postgres/admin.(*Postgres).Ler") || !strings.Contains(pilha, "adminEstado") {
 		t.Fatalf("stack sem o store ou sem o handler:\n%s", pilha)
 	}
-	if erros[0]["operacao"] != "GET /api/admin/estado" || erros[0]["usuario_id"] != "admin-superlogica" {
+	if erros[0]["operacao"] != "GET /api/admin/estado" {
 		t.Fatalf("linha sem a requisição: %v", erros[0])
 	}
 }

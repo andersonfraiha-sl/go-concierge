@@ -1,7 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { entrarComo } from './devUsuario';
 
 // Medido com `vite build` em 05/11/2026: maior chunk (índice) ficou em ~652 KB. O orçamento
 // abaixo dá folga de ~15% sobre isso; se o build normal passar disso, algo cresceu sem querer.
@@ -20,7 +19,6 @@ test('noBuiltChunkExceedsTheMeasuredBudget', () => {
 });
 
 test('capturesWebVitalsApproximationsOnTheMainScreen', async ({ page }) => {
-  await entrarComo(page, 'admin-superlogica');
   await page.goto('/studio/');
   await page.waitForLoadState('networkidle');
 

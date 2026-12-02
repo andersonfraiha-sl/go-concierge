@@ -19,9 +19,8 @@ services:
       ORQUESTRACAO_MODO: ${ORQUESTRACAO_MODO:-}
       DATABASE_URL: postgres://concierge:concierge@postgres:5432/concierge_v2?sslmode=disable
       AMBIENTE: ${AMBIENTE:-dev}
+      CONSOLE_DADOS_CHAVE: ${CONSOLE_DADOS_CHAVE:-${CONSOLE_DADOS_CHAVE_LOCAL:-}}
       BOOTSTRAP_DEV_ATENDE: ${BOOTSTRAP_DEV_ATENDE:-true}
-      AUTH_MODE: ${AUTH_MODE:-dev}
-      AUTH_DEV_USUARIO: ${AUTH_DEV_USUARIO:-admin-superlogica}
       CONSOLE_REPLY_URL: ${CONSOLE_REPLY_URL:-http://console:8092/emulador/atende/messages}
     volumes:
       - ../../okf:/app/okf
