@@ -6,11 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/google/uuid"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/escopo"
 	atende "go-concierge/internal/harness/atendimento"
 	"go-concierge/internal/harness/memoria"
@@ -19,17 +17,17 @@ import (
 )
 
 const rotaContatosAdmin = "/interno/dados/v1/contatos/administrar"
+const rotaContatosIntegracao = "/interno/dados/v1/contatos/integracao"
 
 type pedidoContatoAdmin struct {
-	Operacao  string            `json:"operacao"`
-	Prova     string            `json:"prova"`
-	Recurso   string            `json:"recurso"`
-	Acao      string            `json:"acao"`
-	Permissao acesso.Permissao  `json:"permissao"`
-	Empresa   string            `json:"empresa"`
-	Contato   escopo.Contato    `json:"contato"`
-	Memoria   *memoria.Memoria  `json:"memoria,omitempty"`
-	Carteira  *pedidos.Carteira `json:"carteira,omitempty"`
+	Operacao string            `json:"operacao"`
+	Prova    string            `json:"prova"`
+	Recurso  string            `json:"recurso"`
+	Acao     string            `json:"acao"`
+	Empresa  string            `json:"empresa"`
+	Contato  escopo.Contato    `json:"contato"`
+	Memoria  *memoria.Memoria  `json:"memoria,omitempty"`
+	Carteira *pedidos.Carteira `json:"carteira,omitempty"`
 }
 
 type respostaContatoAdmin struct {
@@ -42,67 +40,37 @@ type respostaContatoAdmin struct {
 	Trocas    []TrocaProtocolo   `json:"trocas"`
 }
 
-func permissaoContato(p pedidoContatoAdmin) (acesso.Permissao, bool) {
-	var leitura, escrita acesso.Permissao
-	switch p.Recurso {
-	case "memoria":
-		leitura, escrita = acesso.MemoriaVer, acesso.MemoriaEsquecer
-	case "pedidos":
-		leitura, escrita = acesso.PedidosVer, acesso.PedidosEditar
-	default:
-		return "", false
-	}
-	if p.Permissao == "" {
-		if p.Acao == "gravar" {
-			return escrita, true
-		}
-		if p.Acao == "ler" || p.Acao == "listar" {
-			return leitura, true
-		}
-	}
-	switch p.Acao {
-	case "ler":
-		return p.Permissao, p.Permissao == leitura || p.Permissao == escrita
-	case "listar":
-		return p.Permissao, p.Permissao == leitura
-	case "gravar":
-		return p.Permissao, p.Permissao == escrita
-	}
-	return "", false
-}
-
-func (a *AcessosPrivados) autorizarContato(ctx context.Context, p pedidoContatoAdmin) error {
-	permissao, ok := permissaoContato(p)
-	if !ok || strings.TrimSpace(p.Empresa) == "" {
+func (a *OperacoesAdministrativas) autorizarContato(p pedidoContatoAdmin, integracao bool) error {
+	if (p.Recurso != "memoria" && p.Recurso != "pedidos") || (p.Acao != "ler" && p.Acao != "listar" && p.Acao != "gravar") || !escopo.EmpresaValida(p.Empresa) {
 		return atende.ErrEscopoSessao
 	}
-	alvo := acesso.Escopo{Tipo: acesso.TipoAdministradora, ID: p.Empresa}
 	if p.Acao != "listar" {
 		if p.Contato.Validar() != nil || p.Contato.CompanyID != p.Empresa || p.Contato.Telefone != escopo.NormalizarTelefone(p.Contato.Telefone) {
 			return atende.ErrEscopoSessao
 		}
-		if p.Contato.CondoID != nil {
-			alvo = acesso.EscopoCondominio(p.Empresa, strconv.Itoa(*p.Contato.CondoID))
-		}
 	}
-	if a.verificador.VerificarIntegracao(p.Prova) {
-		if a.implantacao.Permite(p.Empresa) && (p.Recurso == "memoria" || p.Recurso == "pedidos" && p.Acao != "gravar") {
+	if integracao {
+		if a.verificador.VerificarIntegracao(p.Prova) && a.implantacao.Permite(p.Empresa) && (p.Recurso == "memoria" || p.Recurso == "pedidos" && p.Acao != "gravar") {
 			return nil
 		}
 		return atende.ErrEscopoSessao
 	}
-	principal, err := a.carregarPrincipal(ctx, p.Prova)
-	if err != nil {
-		return err
-	}
-	if !acesso.Permitido(principal, permissao, alvo) {
+	if p.Prova != "" {
 		return atende.ErrEscopoSessao
 	}
 	return nil
 }
 
-func registrarContatosAdmin(mux *http.ServeMux, a *AcessosPrivados, token string) {
-	mux.HandleFunc("POST "+rotaContatosAdmin, func(w http.ResponseWriter, r *http.Request) {
+func registrarContatosAdmin(mux *http.ServeMux, a *OperacoesAdministrativas, token string) {
+	registrarContatos(mux, a, token, rotaContatosAdmin, false)
+}
+
+func registrarContatosIntegracao(mux *http.ServeMux, a *OperacoesAdministrativas, token string) {
+	registrarContatos(mux, a, token, rotaContatosIntegracao, true)
+}
+
+func registrarContatos(mux *http.ServeMux, a *OperacoesAdministrativas, token, rota string, integracao bool) {
+	mux.HandleFunc("POST "+rota, func(w http.ResponseWriter, r *http.Request) {
 		var p pedidoContatoAdmin
 		if !lerPedido(w, r, token, limiteMemoria, &p) {
 			return
@@ -120,7 +88,7 @@ func registrarContatosAdmin(mux *http.ServeMux, a *AcessosPrivados, token string
 		}
 		ctx, cancelar := context.WithTimeout(r.Context(), prazoMemoria)
 		defer cancelar()
-		if err := a.autorizarContato(ctx, p); err != nil {
+		if err := a.autorizarContato(p, integracao); err != nil {
 			if errors.Is(err, atende.ErrEscopoSessao) {
 				responder("recusada", http.StatusForbidden)
 			} else if p.Acao == "gravar" {
@@ -224,13 +192,16 @@ func registrarContatosAdmin(mux *http.ServeMux, a *AcessosPrivados, token string
 }
 
 func (c *Cliente) contatoAdmin(ctx context.Context, p pedidoContatoAdmin) (respostaContatoAdmin, error) {
-	prova, ok := identidade.Prova(ctx)
-	if !ok {
+	rota := rotaContatosAdmin
+	if c.integracao {
+		prova, ok := identidade.Prova(ctx)
+		if !ok {
+			return respostaContatoAdmin{}, errors.Join(atende.ErrGravacaoNaoAplicada, atende.ErrEscopoSessao)
+		}
+		p.Prova = prova
+		rota = rotaContatosIntegracao
+	} else if _, ok := identidade.Prova(ctx); ok {
 		return respostaContatoAdmin{}, errors.Join(atende.ErrGravacaoNaoAplicada, atende.ErrEscopoSessao)
-	}
-	p.Prova = prova
-	if permissao, ok := identidade.Permissao(ctx); ok {
-		p.Permissao = acesso.Permissao(permissao)
 	}
 	if p.Acao != "listar" {
 		p.Contato = p.Contato.Canonico()
@@ -243,7 +214,7 @@ func (c *Cliente) contatoAdmin(ctx context.Context, p pedidoContatoAdmin) (respo
 	p.Operacao = op.String()
 	var res respostaContatoAdmin
 	escrita := p.Acao == "gravar"
-	status, enviada, err := requisitarJSON(ctx, c.http, c.base+rotaContatosAdmin, c.token, p, &res, limiteMemoria, limiteMemoria, prazoMemoria)
+	status, enviada, err := requisitarJSON(ctx, c.http, c.base+rota, c.token, p, &res, limiteMemoria, limiteMemoria, prazoMemoria)
 	if err != nil {
 		if escrita && enviada {
 			return res, erroIncerto(op, err)

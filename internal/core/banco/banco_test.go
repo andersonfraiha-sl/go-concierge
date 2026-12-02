@@ -78,8 +78,8 @@ func TestEsquemaEmDia(t *testing.T) {
 	if err := b.Pool.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name<>'goose_db_version'`).Scan(&total); err != nil {
 		t.Fatal(err)
 	}
-	if total != 24 {
-		t.Fatalf("tabelas = %d, esperado 24", total)
+	if total != 19 {
+		t.Fatalf("tabelas = %d, esperado 19", total)
 	}
 }
 

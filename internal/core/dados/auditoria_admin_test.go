@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/banco/bancotest"
 	"go-concierge/internal/escopo"
 	atende "go-concierge/internal/harness/atendimento"
@@ -32,7 +31,7 @@ func (p *perderRespostaAuditoria) RoundTrip(r *http.Request) (*http.Response, er
 	return nil, io.ErrUnexpectedEOF
 }
 
-func TestAuditoriaAdminHTTPReaplicaEscopoRevogacaoEIncerteza(t *testing.T) {
+func TestAuditoriaAdministrativaAnonimaValidaCanal(t *testing.T) {
 	b := bancotest.Novo(t)
 	r, _, _ := registroValido(t)
 	if _, err := b.Pool.Exec(t.Context(), `INSERT INTO channels(id,company_id,condo_id,channel_type,provider,endpoint_identifier,feature_mode,enabled,root_agent,updated_at) VALUES($1,$2,$3,'WEB','test',$4,'INHERIT',true,'root',now())`, r.ChannelID, r.CompanyID, r.CondoID, r.ChannelID.String()); err != nil {
@@ -42,59 +41,23 @@ func TestAuditoriaAdminHTTPReaplicaEscopoRevogacaoEIncerteza(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	acessos := &acessoSessoesAdminTeste{}
-	servidor, cliente, _, err := IniciarConfigurado(Config{Turno: gravadorFunc(nil), Auditoria: NovaAuditoriaPostgres(b), Acessos: NovosAcessosPrivados(autoridade.Verificador(), acessos, escopo.Implantacao{})})
+	servidor, _, _, err := IniciarConfigurado(Config{Turno: gravadorFunc(nil), Auditoria: NovaAuditoriaPostgres(b), AdministracaoPrivada: NovasOperacoesAdministrativas(autoridade.Verificador(), escopo.Implantacao{})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = servidor.Fechar(context.Background()) })
-	prova, err := autoridade.Emitir("operador")
-	if err != nil {
+	cliente := servidor.ClienteAdministrativo()
+	linha := auditoria.Linha{CriadoEm: time.Now(), Origem: "concierge", Evento: "mensagem_recebida", Gancho: "fixo", Decisao: "bloquear", AdministradoraID: r.CompanyID, CondominioID: "42", ChannelID: r.ChannelID.String()}
+	if err := cliente.GravarAuditoria(t.Context(), []auditoria.Linha{linha}); err != nil {
 		t.Fatal(err)
 	}
-	ctx := identidade.ComPermissao(identidade.ComProva(identidade.ComUsuario(t.Context(), "operador"), prova), string(acesso.ConversasAtender))
-	linha := auditoria.Linha{CriadoEm: time.Now(), Origem: "concierge", Evento: "mensagem_recebida", Gancho: "fixo", Decisao: "bloquear", AdministradoraID: r.CompanyID, CondominioID: "42", ChannelID: r.ChannelID.String(), UsuarioID: "nome exibido do atendente"}
-	contar := func(esperado int) {
-		t.Helper()
-		var n int
-		if err := b.Pool.QueryRow(t.Context(), `SELECT count(*) FROM hook_audit_logs`).Scan(&n); err != nil || n != esperado {
-			t.Fatalf("linhas=%d esperado=%d erro=%v", n, esperado, err)
-		}
-	}
-	if err := cliente.GravarAuditoria(ctx, []auditoria.Linha{linha}); err != nil {
-		t.Fatal(err)
-	}
-	contar(1)
 	fora := linha
 	fora.CondominioID = "43"
-	for nome, chamada := range map[string]struct {
-		ctx    context.Context
-		linhas []auditoria.Linha
-	}{
-		"outro condominio":     {ctx, []auditoria.Linha{linha, fora}},
-		"prova adulterada":     {identidade.ComProva(ctx, prova+"x"), []auditoria.Linha{linha}},
-		"permissao de leitura": {identidade.ComPermissao(ctx, string(acesso.ConversasVer)), []auditoria.Linha{linha}},
-	} {
-		t.Run(nome, func(t *testing.T) {
-			err := cliente.GravarAuditoria(chamada.ctx, chamada.linhas)
-			if !errors.Is(err, atende.ErrGravacaoRecusada) || errors.Is(err, atende.ErrGravacaoIncerta) {
-				t.Fatalf("recusa=%v", err)
-			}
-			contar(1)
-		})
+	if err := cliente.GravarAuditoria(t.Context(), []auditoria.Linha{fora}); !errors.Is(err, atende.ErrGravacaoRecusada) {
+		t.Fatalf("condomínio incompatível: %v", err)
 	}
-	acessos.revogado.Store(true)
-	if err := cliente.GravarAuditoria(ctx, []auditoria.Linha{linha}); !errors.Is(err, atende.ErrGravacaoRecusada) {
-		t.Fatalf("revogacao=%v", err)
+	var total int
+	if err := b.Pool.QueryRow(t.Context(), `SELECT count(*) FROM hook_audit_logs`).Scan(&total); err != nil || total != 1 {
+		t.Fatalf("linhas=%d erro=%v", total, err)
 	}
-	contar(1)
-	acessos.revogado.Store(false)
-	perdida := &perderRespostaAuditoria{destino: cliente.http.Transport}
-	cliente.http.Transport = perdida
-	err = cliente.GravarAuditoria(ctx, []auditoria.Linha{linha})
-	cliente.http.Transport = perdida.destino
-	if !errors.Is(err, atende.ErrGravacaoIncerta) || errors.Is(err, atende.ErrGravacaoNaoAplicada) || perdida.chamadas != 1 {
-		t.Fatalf("incerteza=%v chamadas=%d", err, perdida.chamadas)
-	}
-	contar(2)
 }

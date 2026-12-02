@@ -93,16 +93,67 @@ func TestBaselineEmPostgreSQL18Vazio(t *testing.T) {
 		}
 	})
 
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 2); err != nil {
 		t.Fatalf("aplicar baseline em banco novo: %v", err)
 	}
 	verifyBaseline(t, db)
 	verifyConstraints(t, db)
+	if _, err := db.Exec(`UPDATE company_use_cases SET roles=ARRAY['morador','sindico'] WHERE id='20000000-0000-0000-0000-000000000001'`); err != nil {
+		t.Fatal(err)
+	}
+	var canaisAntes, pedidosAntes int
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM channels), (SELECT count(*) FROM requests)`).Scan(&canaisAntes, &pedidosAntes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE dependencia_teste (user_id text REFERENCES users(id))`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err == nil {
+		t.Fatal("migration aceitou dependência externa")
+	}
+	if _, err := db.Exec(`DROP TABLE dependencia_teste`); err != nil {
+		t.Fatal(err)
+	}
+	verifyBaseline(t, db)
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("migrar banco existente: %v", err)
+	}
+	verifyAtual(t, db)
+	var canaisDepois, pedidosDepois int
+	var papeis string
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM channels), (SELECT count(*) FROM requests), (SELECT array_to_string(roles, ',') FROM company_use_cases WHERE id='20000000-0000-0000-0000-000000000001')`).Scan(&canaisDepois, &pedidosDepois, &papeis); err != nil {
+		t.Fatal(err)
+	}
+	if canaisDepois != canaisAntes || pedidosDepois != pedidosAntes || papeis != "morador,sindico" {
+		t.Fatalf("dados de negócio alterados: canais=%d/%d pedidos=%d/%d papéis=%q", canaisAntes, canaisDepois, pedidosAntes, pedidosDepois, papeis)
+	}
+	if _, err := provider.DownTo(ctx, 2); err != nil {
+		t.Fatalf("reverter estrutura para versão 2: %v", err)
+	}
+	verifyBaseline(t, db)
+	var papeisIniciais, permissoesIniciais int
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM roles), (SELECT count(*) FROM role_permissions)`).Scan(&papeisIniciais, &permissoesIniciais); err != nil {
+		t.Fatal(err)
+	}
+	if papeisIniciais != 4 || permissoesIniciais != 22 {
+		t.Fatalf("definições históricas não restauradas: papéis=%d permissões=%d", papeisIniciais, permissoesIniciais)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("reaplicar remoção: %v", err)
+	}
 
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("reaplicar migrations sem mudanças: %v", err)
 	}
-	verifyBaseline(t, db)
+	verifyAtual(t, db)
+
+	if _, err := provider.DownTo(ctx, 2); err != nil {
+		t.Fatalf("reverter a remoção de acesso: %v", err)
+	}
+	var administradorPadrao bool
+	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM role_permissions WHERE role_id = 'admin_superlogica' AND permission = 'usuarios.editar')`).Scan(&administradorPadrao); err != nil || !administradorPadrao {
+		t.Fatalf("papel inicial da versão 2 após reversão: encontrado=%t erro=%v", administradorPadrao, err)
+	}
 
 	if _, err := provider.DownTo(ctx, 0); err != nil {
 		t.Fatalf("reverter baseline até a versão zero: %v", err)
@@ -111,7 +162,24 @@ func TestBaselineEmPostgreSQL18Vazio(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("reaplicar baseline depois de Down: %v", err)
 	}
-	verifyBaseline(t, db)
+	verifyAtual(t, db)
+}
+
+func verifyAtual(t *testing.T, db *sql.DB) {
+	t.Helper()
+	m := loadModel(t)
+	removidas := map[string]bool{"users": true, "roles": true, "role_assignments": true, "role_permissions": true, "company_role_grants": true}
+	atuais := m.Tables[:0]
+	for _, table := range m.Tables {
+		if !removidas[table.Name] {
+			atuais = append(atuais, table)
+		}
+	}
+	m.Tables = atuais
+	verifyTablesAndColumns(t, db, m)
+	verifyPrimaryKeys(t, db, m)
+	verifyUniqueIndexes(t, db, m)
+	verifyForeignKeys(t, db, m)
 }
 
 func verifyBaseline(t *testing.T, db *sql.DB) {
@@ -146,9 +214,6 @@ func verifyTablesAndColumns(t *testing.T, db *sql.DB, m model) {
 	expectedTables := map[string]modelTable{}
 	for _, table := range m.Tables {
 		expectedTables[table.Name] = table
-	}
-	if len(expectedTables) != 24 {
-		t.Fatalf("modelo de referência tem %d tabelas, esperava 24", len(expectedTables))
 	}
 	rows, err := db.Query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'goose_db_version'`)
 	if err != nil {
@@ -206,9 +271,6 @@ func verifyTablesAndColumns(t *testing.T, db *sql.DB, m model) {
 		for _, column := range table.Columns {
 			expectedColumns[table.Name+"."+column.Name] = column
 		}
-	}
-	if len(expectedColumns) != 197 {
-		t.Fatalf("modelo de referência tem %d colunas, esperava 197", len(expectedColumns))
 	}
 	if !reflect.DeepEqual(sortedKeys(actualColumns), sortedKeys(expectedColumns)) {
 		t.Fatalf("colunas divergentes; ausentes=%v extras=%v", setDifference(expectedColumns, actualColumns), setDifference(actualColumns, expectedColumns))
@@ -368,9 +430,6 @@ func verifyForeignKeys(t *testing.T, db *sql.DB, m model) {
 		for _, fk := range table.ForeignKey {
 			expected[fkKey(table.Name, fk.Columns, fk.Table, fk.Target)] = true
 		}
-	}
-	if len(expected) != 24 {
-		t.Fatalf("modelo de referência tem %d FKs, esperava 24", len(expected))
 	}
 	if !reflect.DeepEqual(sortedKeys(actual), sortedKeys(expected)) {
 		t.Fatalf("FKs divergentes; ausentes=%v extras=%v", setDifference(expected, actual), setDifference(actual, expected))

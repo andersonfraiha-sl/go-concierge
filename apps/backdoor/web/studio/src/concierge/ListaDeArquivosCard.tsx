@@ -3,7 +3,6 @@ import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import { Box, Button, IconButton, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { usePodeEditar } from '@/acesso/eu';
 import type { Arquivo } from '@/catalogo/contratos';
 import { useAgente } from '@/catalogo/contratos';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
@@ -17,8 +16,7 @@ import { ConciergeCard } from './ConciergeCard';
 export type ItemDaLista = {
   arquivo: Arquivo;
   emExclusao: boolean;
-  /** Ausente para quem não pode editar. */
-  onExcluir: (() => void) | undefined;
+  onExcluir: () => void;
 };
 
 type PropsDaLista = {
@@ -38,16 +36,13 @@ type PropsDaLista = {
 /** Cartão do Concierge com arquivos fechados (regras ou documentos): criar, listar e excluir. */
 export function ListaDeArquivosCard(props: PropsDaLista): ReactNode {
   const agente = useAgente(props.assistente);
-  const editavel = usePodeEditar('skills.editar_textos');
   const arquivos = agente.data ? props.arquivosDe(agente.data.agente) : [];
   const visiveis = arquivos.filter((arquivo) => !props.ocultar?.(arquivo));
   const gestao = useGestaoDeArquivos(props.assistente, props.tipo, arquivos);
   const [criando, setCriando] = useState(false);
   const [excluindo, setExcluindo] = useState<string | null>(null);
 
-  const novo = editavel && (
-    <BotaoNovo rotulo={props.rotuloDoNovo} onClick={() => setCriando(true)} />
-  );
+  const novo = <BotaoNovo rotulo={props.rotuloDoNovo} onClick={() => setCriando(true)} />;
   return (
     <ConciergeCard titulo={props.titulo} ajuda={props.ajuda} acao={novo}>
       {agente.isPending && <Typography variant="caption">Carregando…</Typography>}
@@ -62,7 +57,7 @@ export function ListaDeArquivosCard(props: PropsDaLista): ReactNode {
             {props.item({
               arquivo,
               emExclusao: gestao.emExclusao === arquivo.caminho,
-              onExcluir: editavel ? () => setExcluindo(arquivo.caminho) : undefined,
+              onExcluir: () => setExcluindo(arquivo.caminho),
             })}
           </Box>
         ))}

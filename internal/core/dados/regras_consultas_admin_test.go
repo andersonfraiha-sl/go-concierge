@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/regras"
 	"go-concierge/internal/core/banco/bancotest"
 	auditoriapg "go-concierge/internal/core/dados/postgres/auditoria"
@@ -20,90 +19,105 @@ import (
 	"go-concierge/internal/identidade"
 )
 
-type acessoRegrasTeste struct{ acessoAdministracaoTeste }
-
-func (a *acessoRegrasTeste) Carregar(ctx context.Context, usuario string, imp escopo.Implantacao) (acesso.Acesso, error) {
-	if usuario != "global" || a.revogado.Load() {
-		return a.acessoAdministracaoTeste.Carregar(ctx, usuario, imp)
-	}
-	return acesso.Acesso{UsuarioID: usuario, Implantacao: imp, Papeis: map[string]acesso.Papel{"editor": {ID: "editor", Permissoes: []acesso.Permissao{acesso.GanchosEditar, acesso.GanchosHistorico}}}, Atribuicoes: []acesso.Atribuicao{{PapelID: "editor", Escopo: acesso.Escopo{Tipo: acesso.TipoSuperlogica}}}}, nil
-}
-
-func TestRegrasEConsultasAdminHTTPPermissoesVersaoRevogacaoEIncerteza(t *testing.T) {
+func TestRegrasAdministrativasAnonimasValidamAlvosEVersoes(t *testing.T) {
 	b := bancotest.Novo(t)
 	autoridade, err := identidade.NovaAutoridade()
 	if err != nil {
 		t.Fatal(err)
 	}
-	acessos := &acessoRegrasTeste{}
-	servidor, cliente, _, err := IniciarConfigurado(Config{Turno: gravadorFunc(nil), Acessos: NovosAcessosPrivados(autoridade.Verificador(), acessos, escopo.Implantacao{}), Regras: regras.NovoPostgres(b.Ent), Consultas: NovasConsultasPostgres(b, nil)})
+	ops := NovasOperacoesAdministrativas(autoridade.Verificador(), escopo.Implantacao{})
+	servidor, runtime, _, err := IniciarConfigurado(Config{Turno: gravadorFunc(nil), AdministracaoPrivada: ops, Regras: regras.NovoPostgres(b.Ent)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = servidor.Fechar(context.Background()) })
-	ctxDe := func(usuario string) context.Context {
-		p, e := autoridade.Emitir(usuario)
-		if e != nil {
-			t.Fatal(e)
-		}
-		return identidade.ComProva(t.Context(), p)
-	}
-	global, auditor := ctxDe("global"), ctxDe("auditor")
-	api := NovasRegrasAdministrativas(cliente)
+	api := NovasRegrasAdministrativas(servidor.ClienteAdministrativo(), runtime)
 	r := regras.RegraGravada{ID: uuid.NewString(), Nome: "teste HTTP", Evento: ganchos.EventoMensagemRecebida, AdministradoraID: "empresa", Condominios: []string{"42"}, Ativa: true, AlteradaPor: "não confiar"}
-	r.Definicao, err = json.Marshal(map[string]any{"nome": r.Nome, "evento": r.Evento, "alvo": regras.Alvo{Administradora: r.AdministradoraID, Condominios: r.Condominios}, "ativa": true})
+	r.Definicao, err = json.Marshal(map[string]any{"nome": r.Nome, "evento": r.Evento, "alvo": regras.Alvo{Administradora: r.AdministradoraID, Condominios: r.Condominios}, "ativa": r.Ativa})
 	if err != nil {
 		t.Fatal(err)
 	}
-	salva, err := api.Salvar(global, r, 0)
-	if err != nil || salva.Versao != 1 || salva.AlteradaPor != "global" {
+	salva, err := api.Salvar(t.Context(), r, 0)
+	if err != nil || salva.Versao != 1 || salva.AlteradaPor != "" {
 		t.Fatalf("criação: %+v %v", salva, err)
 	}
-	if _, err := api.Salvar(ctxDe("gestor"), r, 1); !errors.Is(err, atende.ErrEscopoSessao) {
-		t.Fatalf("gestor ganhou edição de regras: %v", err)
+	if _, err := api.Salvar(t.Context(), r, 0); !errors.Is(err, regras.ErrVersaoVelha) {
+		t.Fatalf("versão antiga: %v", err)
 	}
-	if _, err := api.Ler(auditor, r.ID); !errors.Is(err, atende.ErrEscopoSessao) {
-		t.Fatalf("histórico ganhou leitura administrativa: %v", err)
+	invalida := r
+	invalida.Condominios = []string{"43"}
+	if _, err := api.Salvar(t.Context(), invalida, 1); !errors.Is(err, atende.ErrEscopoSessao) {
+		t.Fatalf("definição divergente: %v", err)
 	}
-	if v, err := api.LerVersao(auditor, r.ID, 1); err != nil || v.Versao != 1 {
-		t.Fatalf("versão autorizada: %+v %v", v, err)
+	if _, err := NovasRegrasAdministrativas(runtime).Ler(t.Context(), r.ID); err == nil {
+		t.Fatal("runtime leu regra administrativa")
 	}
-	if _, err := api.Salvar(global, r, 0); !errors.Is(err, regras.ErrVersaoVelha) {
-		t.Fatalf("versão velha: %v", err)
+}
+
+func TestConsultasAuditoriaRestringemEmpresaCursorEContagem(t *testing.T) {
+	b := bancotest.Novo(t)
+	autoridade, err := identidade.NovaAutoridade()
+	if err != nil {
+		t.Fatal(err)
 	}
-	perdida := &perderRespostaAuditoria{destino: cliente.http.Transport}
-	cliente.http.Transport = perdida
-	_, err = api.Salvar(global, r, 1)
-	cliente.http.Transport = perdida.destino
-	if !errors.Is(err, atende.ErrGravacaoIncerta) || perdida.chamadas != 1 {
-		t.Fatalf("resposta perdida: %v chamadas=%d", err, perdida.chamadas)
+	if _, err := b.Pool.Exec(t.Context(), `INSERT INTO channels(id,company_id,condo_id,channel_type,provider,endpoint_identifier,feature_mode,enabled,root_agent,updated_at) VALUES ('10000000-0000-0000-0000-000000000001','empresa-a',42,'WEB','test','a','INHERIT',true,'root',now()),('10000000-0000-0000-0000-000000000002','empresa-b',42,'WEB','test','b','INHERIT',true,'root',now())`); err != nil {
+		t.Fatal(err)
 	}
-	if v, err := api.Ler(global, r.ID); err != nil || v.Versao != 2 {
-		t.Fatalf("commit perdido: %+v %v", v, err)
+	servidor, runtime, _, err := IniciarConfigurado(Config{Turno: gravadorFunc(nil), AdministracaoPrivada: NovasOperacoesAdministrativas(autoridade.Verificador(), escopo.Implantacao{}), Consultas: NovasConsultasPostgres(b, nil)})
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = servidor.Fechar(context.Background()) })
 	agora := time.Now().UTC().Add(-time.Minute)
+	regra := uuid.NewString()
 	linhas := []auditoria.Linha{}
-	for _, condo := range []string{"42", "43"} {
-		linhas = append(linhas, auditoria.Linha{CriadoEm: agora, Origem: ganchos.OrigemConcierge, Evento: string(ganchos.EventoAntesDeResponder), Gancho: "teste", Decisao: "bloquear", Motivo: "teste", AdministradoraID: "empresa", CondominioID: condo, Protocolo: "não divulgar"})
+	for _, empresa := range []string{"empresa-a", "empresa-a", "empresa-b"} {
+		linhas = append(linhas, auditoria.Linha{CriadoEm: agora, Origem: ganchos.OrigemConcierge, Evento: string(ganchos.EventoAntesDeResponder), Gancho: "teste", Decisao: "bloquear", Motivo: "teste", AdministradoraID: empresa, CondominioID: "42", Protocolo: "protocolo", RegraID: regra, RegraVersao: 1})
 	}
 	if err := auditoriapg.Gravar(t.Context(), b, linhas, nil); err != nil {
 		t.Fatal(err)
 	}
-	consultas := NovasConsultas(cliente)
-	f := auditoriapg.Filtro{Desde: agora.Add(-time.Hour), Ate: agora.Add(time.Hour)}
-	lidas, _, err := consultas.Historico(auditor, f, nil, 50)
-	if err != nil || len(lidas) != 1 || lidas[0].CondominioID != "42" || lidas[0].Protocolo != "" {
-		t.Fatalf("histórico fora do escopo ou protocolo exposto: %+v %v", lidas, err)
+	api := NovasConsultas(servidor.ClienteAdministrativo())
+	f := auditoriapg.Filtro{Desde: agora.Add(-time.Hour), Ate: agora.Add(time.Hour), AdministradoraID: "empresa-a", CondominioID: "42"}
+	primeira, cursor, err := api.Historico(t.Context(), f, nil, 1)
+	if err != nil || len(primeira) != 1 || cursor == nil || primeira[0].AdministradoraID != "empresa-a" || primeira[0].Protocolo != "" {
+		t.Fatalf("primeira página: %+v %v", primeira, err)
 	}
-	if _, err := consultas.Disparos(auditor, agora.Add(-time.Hour), []string{r.ID}); !errors.Is(err, atende.ErrEscopoSessao) {
-		t.Fatalf("auditor ganhou contagem global: %v", err)
+	segunda, proximo, err := api.Historico(t.Context(), f, cursor, 1)
+	if err != nil || len(segunda) != 1 || proximo != nil || segunda[0].ID == primeira[0].ID || segunda[0].AdministradoraID != "empresa-a" || segunda[0].Protocolo != "" {
+		t.Fatalf("segunda página: %+v %v", segunda, err)
 	}
-	acessos.revogado.Store(true)
-	if _, err := api.LerVersao(auditor, r.ID, 1); !errors.Is(err, atende.ErrEscopoSessao) {
-		t.Fatalf("versão após revogação: %v", err)
+	contagem, err := api.DisparosDaEmpresa(t.Context(), "empresa-a", agora.Add(-time.Hour), []string{regra})
+	if err != nil || contagem[regra] != 2 {
+		t.Fatalf("contagem empresa-a: %+v %v", contagem, err)
 	}
-	if _, _, err := consultas.Historico(auditor, f, nil, 50); !errors.Is(err, atende.ErrEscopoSessao) {
-		t.Fatalf("histórico após revogação: %v", err)
+	contagem, err = api.DisparosDaEmpresa(t.Context(), "empresa-b", agora.Add(-time.Hour), []string{regra})
+	if err != nil || contagem[regra] != 1 {
+		t.Fatalf("contagem empresa-b: %+v %v", contagem, err)
+	}
+	semEmpresa := f
+	semEmpresa.AdministradoraID = ""
+	if _, _, err := api.Historico(t.Context(), semEmpresa, nil, 1); !errors.Is(err, atende.ErrEscopoSessao) {
+		t.Fatalf("empresa ausente: %v", err)
+	}
+	if _, err := api.DisparosDaEmpresa(t.Context(), "empresa-inexistente", agora.Add(-time.Hour), []string{regra}); !errors.Is(err, atende.ErrEscopoSessao) {
+		t.Fatalf("empresa desconhecida: %v", err)
+	}
+	if _, _, err := NovasConsultas(runtime).Historico(t.Context(), f, nil, 1); err == nil {
+		t.Fatal("token runtime acessou auditoria")
+	}
+	if _, _, err := NovasConsultas(servidor.ClienteIntegracao()).Historico(t.Context(), f, nil, 1); err == nil {
+		t.Fatal("token integração acessou auditoria")
+	}
+	fixo, _, _, err := IniciarConfigurado(Config{Turno: gravadorFunc(nil), AdministracaoPrivada: NovasOperacoesAdministrativas(autoridade.Verificador(), escopo.Implantacao{AdministradoraFixa: "empresa-a"}), Consultas: NovasConsultasPostgres(b, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = fixo.Fechar(context.Background()) })
+	outro := f
+	outro.AdministradoraID = "empresa-b"
+	if _, _, err := NovasConsultas(fixo.ClienteAdministrativo()).Historico(t.Context(), outro, nil, 1); !errors.Is(err, atende.ErrEscopoSessao) {
+		t.Fatalf("empresa fora da implantação: %v", err)
 	}
 }
 

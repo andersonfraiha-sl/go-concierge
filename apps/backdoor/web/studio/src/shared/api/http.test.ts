@@ -1,14 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { json, responderCom } from '@/test/fetchFalso';
-import {
-  ApiError,
-  apiEnviar,
-  apiEnviarBinario,
-  apiGet,
-  CHAVE_USUARIO_DEV,
-  deveTentarDeNovo,
-} from './http';
+import { ApiError, apiEnviar, apiEnviarBinario, apiGet, deveTentarDeNovo } from './http';
 
 const Item = z.object({ nome: z.string() });
 
@@ -82,8 +75,8 @@ describe('apiGet', () => {
     expect(erroNoConsole).toHaveBeenCalled();
   });
 
-  it('sendsDevUserHeaderOnEveryCall', async () => {
-    localStorage.setItem(CHAVE_USUARIO_DEV, 'gestor-exemplo');
+  it('não envia identidade humana mesmo com preferência antiga', async () => {
+    localStorage.setItem('studio.usuarioDev', 'gestor-exemplo');
     const recebidos: (string | null)[] = [];
     const registrar = (req: Request) => {
       recebidos.push(req.headers.get('X-Dev-Usuario'));
@@ -97,7 +90,7 @@ describe('apiGet', () => {
     await apiGet('/api/item', Item);
     await apiEnviar('PUT', '/api/item', { nome: 'a' }, Item);
     await apiEnviar('DELETE', '/api/item', undefined, Item);
-    expect(recebidos).toEqual(['gestor-exemplo', 'gestor-exemplo', 'gestor-exemplo']);
+    expect(recebidos).toEqual([null, null, null]);
   });
 
   it('omitsDevUserHeaderWhenNotStored', async () => {
@@ -179,15 +172,14 @@ describe('apiEnviar com cancelamento', () => {
 describe('apiEnviarBinario', () => {
   const zip = new Blob(['zip']);
 
-  it('enviaCorpoComTipoEUsuarioDev', async () => {
-    localStorage.setItem(CHAVE_USUARIO_DEV, 'construtor-superlogica');
+  it('enviaCorpoComTipo', async () => {
     const falso = responderCom({ 'POST /api/zip': () => json({ nome: 'a' }) });
     await expect(
       apiEnviarBinario('POST', '/api/zip', zip, 'application/zip', Item),
     ).resolves.toEqual({ nome: 'a' });
     const req = new Request('http://localhost/api/zip', falso.mock.calls[0]?.[1]);
     expect(req.headers.get('Content-Type')).toBe('application/zip');
-    expect(req.headers.get('X-Dev-Usuario')).toBe('construtor-superlogica');
+    expect(req.headers.get('X-Dev-Usuario')).toBeNull();
   });
 
   it('traduzFalhaDeRedeEmSemConexao', async () => {

@@ -1,6 +1,5 @@
 import type { QueryKey } from '@tanstack/react-query';
 import { z } from 'zod';
-import { type Eu, type Permissao, pode, podeNoCatalogo } from '@/acesso/eu';
 import { CAMINHO_PERSONA, salvarArquivo } from '@/catalogo/contratos';
 import {
   type Escopo,
@@ -158,30 +157,8 @@ export function operacaoDaVez(op: Operacao, skillCriada: string | undefined): Op
   return { tipo: 'preencher_textos', skill: skillCriada, textos: op.textos ?? {} };
 }
 
-type Alcance = 'catalogo' | 'condominio';
-
-// Espelho de `regras` em internal/copiloto/operacoes.go: o servidor já filtra, o cartão confere de novo.
-const REGRAS: Record<TipoDeOperacao, { permissao: Permissao; alcance: Alcance }> = {
-  preencher_textos: { permissao: 'skills.editar_textos', alcance: 'catalogo' },
-  trocar_fluxo: { permissao: 'skills.editar_fluxo', alcance: 'catalogo' },
-  criar_skill: { permissao: 'skills.criar', alcance: 'catalogo' },
-  excluir_skill: { permissao: 'skills.excluir', alcance: 'catalogo' },
-  habilitar_skill: { permissao: 'condominios.habilitar', alcance: 'condominio' },
-  orientar: { permissao: 'condominios.habilitar', alcance: 'condominio' },
-  ajustar: { permissao: 'condominios.habilitar', alcance: 'condominio' },
-  editar_persona: { permissao: 'skills.editar_textos', alcance: 'catalogo' },
-  editar_arquivo: { permissao: 'studio.avancado', alcance: 'catalogo' },
-};
-
-const PODE_NO_ALCANCE: Record<Alcance, (eu: Eu, permissao: Permissao) => boolean> = {
-  catalogo: podeNoCatalogo,
-  condominio: pode,
-};
-
-export function podeAplicar(eu: Eu, op: Operacao): boolean {
-  if (op.tipo === 'habilitar_skill') return false;
-  const { permissao, alcance } = REGRAS[op.tipo];
-  return PODE_NO_ALCANCE[alcance](eu, permissao);
+export function podeAplicar(op: Operacao): boolean {
+  return op.tipo !== 'habilitar_skill';
 }
 
 /** Título e resumo propostos seguem a mesma regra das telas; fora dela, nada é gravado. */

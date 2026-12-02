@@ -45,19 +45,8 @@ const recursos = [
 
 const catalogo = { account: 'superlogica', origem: 'instantaneo', conferido: true, recursos };
 
-const euComEdicao = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'admin',
-  permissoes: ['ferramentas.editar'],
-  administradoraId: null,
-  dev: false,
-};
-const euGestor = { ...euComEdicao, papel: 'gestor', permissoes: [] };
-
-function abrirPagina(eu = euComEdicao, extras: Parameters<typeof responderCom>[0] = {}) {
+function abrirPagina(extras: Parameters<typeof responderCom>[0] = {}) {
   return responderCom({
-    'GET /api/eu': () => json(eu),
     'GET /api/nexus/recursos': () => json(catalogo),
     'GET /api/skills': () => json({ assistente: 'concierge', skills: [] }),
     ...extras,
@@ -87,7 +76,7 @@ describe('FerramentasPage', () => {
 
   it('savesTool', async () => {
     let corpo: unknown = null;
-    abrirPagina(euComEdicao, {
+    abrirPagina({
       'PUT /api/nexus/recurso': async (req) => {
         corpo = await req.json();
         return json(catalogo);
@@ -118,7 +107,7 @@ describe('FerramentasPage', () => {
   });
 
   it('marksToolAsExternalWhenServerRefuses', async () => {
-    abrirPagina(euComEdicao, {
+    abrirPagina({
       'PUT /api/nexus/recurso': () =>
         json({ codigo: 'CATALOGO_AO_VIVO', mensagem: 'edite lá' }, 409),
     });
@@ -131,17 +120,9 @@ describe('FerramentasPage', () => {
     expect(screen.getByLabelText('Código')).toBeDisabled();
   });
 
-  it('gestorCannotEdit', async () => {
-    abrirPagina(euGestor);
-    const { user } = renderComProvedores(<FerramentasPage />);
-    await user.click(await screen.findByText('Agendar mudança'));
-    expect(screen.queryByRole('button', { name: 'Nova ferramenta' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Descrição')).not.toBeInTheDocument();
-  });
-
   it('rejectsInvalidSampleJson', async () => {
     let gravou = false;
-    abrirPagina(euComEdicao, {
+    abrirPagina({
       'PUT /api/nexus/recurso': () => {
         gravou = true;
         return json(catalogo);
@@ -160,7 +141,7 @@ describe('FerramentasPage', () => {
 
   it('removesToolAfterConfirmation', async () => {
     let consulta = '';
-    abrirPagina(euComEdicao, {
+    abrirPagina({
       'DELETE /api/nexus/recurso': (req) => {
         consulta = new URL(req.url).searchParams.get('nome') ?? '';
         return json(catalogo);
@@ -180,17 +161,8 @@ describe('FerramentasPage', () => {
     expect(await screen.findByText('Ferramenta removida.')).toBeInTheDocument();
   });
 
-  it('hidesToolDescriptionFromGestor', async () => {
-    abrirPagina(euGestor);
-    renderComProvedores(<FerramentasPage />);
-    expect(await screen.findByText('Ferramenta sem nome')).toBeInTheDocument();
-    expect(screen.queryByText('Agenda a mudança')).not.toBeInTheDocument();
-    expect(screen.queryByText('Manual do condomínio')).not.toBeInTheDocument();
-  });
-
   it('showsRetryOnLoadError', async () => {
     responderCom({
-      'GET /api/eu': () => json(euComEdicao),
       'GET /api/nexus/recursos': () => json({ codigo: 'X', mensagem: 'caiu' }, 500),
       'GET /api/skills': () => json({ assistente: 'concierge', skills: [] }),
     });

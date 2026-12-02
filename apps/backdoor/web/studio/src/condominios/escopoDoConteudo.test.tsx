@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { EstadoSchema, useAplicarMapeamento, useEstado } from './contratos';
-import { construtor, estadoFalso } from './estadoFalso';
+import { estadoFalso } from './estadoFalso';
 
 function estadoDaEmpresa(company: string) {
   return EstadoSchema.parse({
@@ -41,7 +41,6 @@ function DuasEmpresas() {
 describe('cache do conteúdo', () => {
   it('gravarEmAlphaNaoSubstituiOMesmoCondominioEmBeta', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/admin/estado': (req) =>
         json(estadoDaEmpresa(new URL(req.url).searchParams.get('company_id') ?? 'global')),
     });

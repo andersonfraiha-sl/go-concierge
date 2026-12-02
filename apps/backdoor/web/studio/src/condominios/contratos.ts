@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router';
 import { z } from 'zod';
-import { useEu } from '@/acesso/eu';
 import { type Ferramenta, FerramentaSchema } from '@/catalogo/contratos';
 import { ApiError, apiEnviar, apiGet } from '@/shared/api/http';
 import { listaDoGo } from '@/shared/api/listaDoGo';
@@ -179,10 +178,9 @@ export function sugerirAjustes(
   );
 }
 
-export function useEscopo(): Escopo | undefined {
-  const { data: eu } = useEu();
+export function useEscopo(): Escopo {
   const [params] = useSearchParams();
-  return params.get('company_id') ?? eu?.administradoraId;
+  return params.get('company_id');
 }
 
 export const chaveDoEstado = (escopo: Escopo | undefined, condoID?: string) =>

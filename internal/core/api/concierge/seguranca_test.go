@@ -20,7 +20,7 @@ func TestCabecalhosDeSegurancaNoNucleo(t *testing.T) {
 	}
 	for _, c := range casos {
 		t.Run(c.caminho, func(t *testing.T) {
-			w := amb.pedir(t, "admin-superlogica", "GET", c.caminho, "")
+			w := amb.pedir(t, "GET", c.caminho, "")
 			if w.Code != c.status {
 				t.Fatalf("status %d, esperado %d", w.Code, c.status)
 			}
@@ -38,7 +38,7 @@ func TestCabecalhosDeSegurancaNoNucleo(t *testing.T) {
 			}
 		})
 	}
-	if w := amb.pedir(t, "admin-superlogica", "GET", "/api/agentes", ""); w.Header().Get("Content-Security-Policy") != cspStudio {
+	if w := amb.pedir(t, "GET", "/api/agentes", ""); w.Header().Get("Content-Security-Policy") != cspStudio {
 		t.Fatalf("a API sai com a CSP estrita: %q", w.Header().Get("Content-Security-Policy"))
 	}
 }

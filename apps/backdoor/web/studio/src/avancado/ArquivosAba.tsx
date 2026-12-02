@@ -1,7 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useState } from 'react';
-import { pode, useEu } from '@/acesso/eu';
 import { type Arquivo, lerModeloDeArquivo, salvarArquivo, useAgente } from '@/catalogo/contratos';
 import { type EstiloDoRealce, useCopiloto, useRealceDoCopiloto } from '@/copiloto/CopilotoProvider';
 import { useContextoDaTela } from '@/copiloto/useContextoDaTela';
@@ -28,7 +27,7 @@ import { FalhaComTentarDeNovo } from './FalhaComTentarDeNovo';
 import { type ArquivoNaArvore, agruparArquivos, type GrupoDeArquivos } from './gruposDeArquivos';
 import { NovoArquivoDialog } from './NovoArquivoDialog';
 
-type Props = { no: NoDaArvore; editar: boolean };
+type Props = { no: NoDaArvore };
 
 /** Abre o primeiro arquivo da árvore sozinho quando nada está selecionado ainda. */
 function usePrimeiroArquivoAberto(
@@ -43,7 +42,7 @@ function usePrimeiroArquivoAberto(
   }, [grupos, aberto, setAberto]);
 }
 
-export function ArquivosAba({ no, editar }: Props): ReactNode {
+export function ArquivosAba({ no }: Props): ReactNode {
   const agente = useAgente(no.caminho);
   const [aberto, setAberto] = useState<string | null>(null);
   const [criando, setCriando] = useState(false);
@@ -84,7 +83,7 @@ export function ArquivosAba({ no, editar }: Props): ReactNode {
       <ListaDeGrupos
         grupos={grupos}
         aberto={aberto}
-        editar={editar && !copilotoAberto}
+        editar={!copilotoAberto}
         onAbrir={setAberto}
         onNovo={() => setCriando(true)}
       />
@@ -94,7 +93,7 @@ export function ArquivosAba({ no, editar }: Props): ReactNode {
             key={aberto}
             agente={no.caminho}
             caminho={aberto}
-            editar={editar}
+            editar
             onExcluido={() => setAberto(null)}
           />
         ) : (
@@ -107,13 +106,7 @@ export function ArquivosAba({ no, editar }: Props): ReactNode {
 }
 
 function useContextoDoArquivo(agente: string, aberto: string | null): void {
-  const { data: eu } = useEu();
-  const podeVerArquivos = eu !== undefined && pode(eu, 'studio.avancado');
-  useContextoDaTela(
-    podeVerArquivos
-      ? { tela: 'avancado', agente, ...(aberto !== null && { caminho: aberto }) }
-      : null,
-  );
+  useContextoDaTela({ tela: 'avancado', agente, ...(aberto !== null && { caminho: aberto }) });
 }
 
 function useCriarArquivo(

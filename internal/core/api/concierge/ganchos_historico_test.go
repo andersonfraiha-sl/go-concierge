@@ -1,41 +1,22 @@
 package conciergeapi
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
-	"go-concierge/internal/acesso"
 	auditoriapg "go-concierge/internal/core/dados/postgres/auditoria"
-	"go-concierge/internal/escopo"
-	admin "go-concierge/internal/harness/configuracao"
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/auditoria"
 )
 
-// acessosComAuditor soma o papel "auditor" (só ganchos.historico, sem conversas.ver).
-type acessosComAuditor struct{ acessosFake }
-
-func (f acessosComAuditor) Carregar(ctx context.Context, usuarioID string, imp escopo.Implantacao) (acesso.Acesso, error) {
-	a, err := f.acessosFake.Carregar(ctx, usuarioID, imp)
-	if err == nil {
-		a.Papeis["auditor"] = acesso.Papel{ID: "auditor", Permissoes: []acesso.Permissao{acesso.GanchosHistorico}}
-	}
-	return a, err
-}
-
 func novoAmbienteHistorico(t *testing.T) ambienteGanchos {
 	t.Helper()
-	amb := novoAmbienteGanchos(t, "", segredoGanchos)
-	usuarios := usuariosTeste()
-	usuarios["auditor-a"] = naAdministradora("auditor", "adm-a")
-	amb.s.acessos = acessosComAuditor{acessosFake{atribuicoes: usuarios, mapeamento: amb.repo}}
-	amb.handler = amb.s.rotear(nil)
-	return amb
+	return novoAmbienteGanchos(t, "", segredoGanchos)
 }
 
 func linhaDoCondominio(adm, cond string, quando time.Time) auditoria.Linha {
@@ -52,47 +33,31 @@ func (a ambienteGanchos) gravarHistorico(t *testing.T, linhas ...auditoria.Linha
 	}
 }
 
-func (a ambienteGanchos) historico(t *testing.T, usuario, consulta string) (int, paginaDoHistoricoJSON) {
+func (a ambienteGanchos) historico(t *testing.T, consulta string) (int, paginaDoHistoricoJSON) {
 	t.Helper()
-	w := a.pedir(t, usuario, http.MethodGet, "/api/ganchos/historico?"+consulta, "")
+	if !strings.Contains(consulta, "administradora=") {
+		consulta = "administradora=adm-a&" + consulta
+	}
+	w := a.pedir(t, http.MethodGet, "/api/ganchos/historico?"+consulta, "")
 	if w.Code != http.StatusOK {
 		return w.Code, paginaDoHistoricoJSON{}
 	}
 	return w.Code, corpoDe[paginaDoHistoricoJSON](t, w)
 }
 
-func TestGanchosHistoricoExigeGanchosHistorico(t *testing.T) {
-	amb := novoAmbienteHistorico(t)
-	for usuario, quer := range map[string]int{"sem-papel": 403, "operador-a": 403, "gestor-a": 200, "auditor-a": 200, "admin": 200} {
-		if w := amb.pedir(t, usuario, "GET", "/api/ganchos/historico", ""); w.Code != quer {
-			t.Errorf("%s = %d, quer %d", usuario, w.Code, quer)
-		}
-	}
-}
-
-func TestGanchosHistoricoRespeitaOEscopoNaQuery(t *testing.T) {
+func TestGanchosHistoricoRespeitaEmpresaNaQuery(t *testing.T) {
 	amb := novoAmbienteHistorico(t)
 	agora := time.Now().Add(-time.Minute)
 	amb.gravarHistorico(t, linhaDoCondominio("adm-a", "101", agora), linhaDoCondominio("adm-b", "202", agora))
-	tests := []struct {
-		nome, usuario, consulta string
-		quer                    []string
-	}{
-		{"gestor de A vê só A", "gestor-a", "", []string{"101"}},
-		{"gestor de A filtrando por B recebe página vazia", "gestor-a", "administradora=adm-b", nil},
-		{"gestor de A filtrando pelo condomínio de B recebe página vazia", "gestor-a", "condominio=202", nil},
-		{"gestor de B vê só B", "gestor-b", "", []string{"202"}},
-		{"gestor de A e B vê os dois", "gestor-ab", "", []string{"202", "101"}},
-		{"Superlógica vê tudo", "admin", "", []string{"202", "101"}},
-		{"Superlógica filtra por B", "admin", "administradora=adm-b", []string{"202"}},
+	for _, tc := range []struct{ empresa, condominio string }{{"adm-a", "101"}, {"adm-b", "202"}} {
+		status, pagina := amb.historico(t, "administradora="+tc.empresa)
+		if status != http.StatusOK || !mesmosCondominios(pagina, []string{tc.condominio}) {
+			t.Fatalf("empresa %s: status %d, página %+v", tc.empresa, status, pagina)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.nome, func(t *testing.T) {
-			status, pagina := amb.historico(t, tt.usuario, tt.consulta)
-			if status != http.StatusOK || !mesmosCondominios(pagina, tt.quer) {
-				t.Fatalf("status = %d, página = %+v, quer condomínios %v", status, pagina, tt.quer)
-			}
-		})
+	w := amb.pedir(t, "GET", "/api/ganchos/historico", "")
+	if w.Code == http.StatusOK {
+		t.Fatalf("consulta sem empresa aceita: %s", w.Body)
 	}
 }
 
@@ -125,7 +90,7 @@ func TestGanchosHistoricoPaginaCento20LinhasEmTresPaginas(t *testing.T) {
 	vistos := map[string]bool{}
 	cursor := ""
 	for range 4 {
-		status, pagina := amb.historico(t, "gestor-a", "cursor="+url.QueryEscape(cursor))
+		status, pagina := amb.historico(t, "cursor="+url.QueryEscape(cursor))
 		if status != http.StatusOK {
 			t.Fatalf("status = %d", status)
 		}
@@ -145,14 +110,27 @@ func TestGanchosHistoricoPaginaCento20LinhasEmTresPaginas(t *testing.T) {
 	}
 }
 
-func TestGanchosHistoricoSoMostraProtocoloComConversasVer(t *testing.T) {
+func TestGanchosHistoricoOmiteProtocolo(t *testing.T) {
 	amb := novoAmbienteHistorico(t)
-	amb.gravarHistorico(t, linhaDoCondominio("adm-a", "101", time.Now().Add(-time.Minute)))
-	for usuario, quer := range map[string]string{"gestor-a": "prot-101", "admin": "prot-101", "auditor-a": ""} {
-		_, pagina := amb.historico(t, usuario, "")
-		if len(pagina.Linhas) != 1 || pagina.Linhas[0].Protocolo != quer {
-			t.Errorf("%s: protocolo = %+v, quer %q", usuario, pagina.Linhas, quer)
-		}
+	linha := linhaDoCondominio("adm-a", "101", time.Now().Add(-time.Minute))
+	linha.SessaoID, linha.UsuarioID = "sessao-sensivel", "usuario-sensivel"
+	amb.gravarHistorico(t, linha)
+	w := amb.pedir(t, "GET", "/api/ganchos/historico?administradora=adm-a", "")
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "protocolo") || strings.Contains(w.Body.String(), "prot-101") || strings.Contains(w.Body.String(), "sessao-sensivel") || strings.Contains(w.Body.String(), "usuario-sensivel") {
+		t.Fatalf("histórico: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestGanchosHistoricoFixaNaoAceitaOutraEmpresa(t *testing.T) {
+	amb := novoAmbienteGanchos(t, "adm-a", segredoGanchos)
+	amb.gravarHistorico(t, linhaDoCondominio("adm-a", "101", time.Now().Add(-time.Minute)), linhaDoCondominio("adm-b", "202", time.Now().Add(-time.Minute)))
+	w := amb.pedir(t, "GET", "/api/ganchos/historico", "")
+	if w.Code != http.StatusOK || !mesmosCondominios(corpoDe[paginaDoHistoricoJSON](t, w), []string{"101"}) {
+		t.Fatalf("empresa fixa: %d %s", w.Code, w.Body)
+	}
+	w = amb.pedir(t, "GET", "/api/ganchos/historico?administradora=adm-b", "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("empresa fora da implantação: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -163,9 +141,9 @@ func TestGanchosHistoricoAceitaDecisaoFalhouEPadraoDeSeteDias(t *testing.T) {
 	velha := linhaDoCondominio("adm-a", "101", time.Now().Add(-8*24*time.Hour))
 	amb.gravarHistorico(t, falha, velha)
 
-	_, todas := amb.historico(t, "gestor-a", "")
-	_, soFalhas := amb.historico(t, "gestor-a", "decisao=falhou")
-	_, soBloqueios := amb.historico(t, "gestor-a", "decisao=bloquear")
+	_, todas := amb.historico(t, "")
+	_, soFalhas := amb.historico(t, "decisao=falhou")
+	_, soBloqueios := amb.historico(t, "decisao=bloquear")
 
 	if len(todas.Linhas) != 1 || len(soFalhas.Linhas) != 1 || len(soBloqueios.Linhas) != 0 {
 		t.Fatalf("padrão = %d, falhou = %d, bloquear = %d; quer 1, 1, 0", len(todas.Linhas), len(soFalhas.Linhas), len(soBloqueios.Linhas))
@@ -181,7 +159,7 @@ func TestGanchosHistoricoRecusaConsultaInvalidaCom422(t *testing.T) {
 		"desde=2026-03-02T00:00:00Z&ate=2026-03-01T00:00:00Z",
 		"desde=2025-01-01T00:00:00Z&ate=2026-03-01T00:00:00Z",
 	} {
-		if w := amb.pedir(t, "gestor-a", "GET", "/api/ganchos/historico?"+consulta, ""); w.Code != http.StatusUnprocessableEntity {
+		if w := amb.pedir(t, "GET", "/api/ganchos/historico?administradora=adm-a&"+consulta, ""); w.Code != http.StatusUnprocessableEntity {
 			t.Errorf("?%s = %d, quer 422: %s", consulta, w.Code, w.Body)
 		}
 	}
@@ -211,38 +189,5 @@ func TestIntervaloDoHistoricoAplicaPadraoETeto(t *testing.T) {
 				t.Fatalf("desde = %v, erro = %v; quer %v, código %q", desde, err, tt.querDesde, tt.querCodigo)
 			}
 		})
-	}
-}
-
-func TestEscopoDoHistoricoSegueAsPermissoes(t *testing.T) {
-	m := admin.Mapeamento{
-		Administradoras: []admin.Administradora{{ID: "adm-a"}, {ID: "adm-b"}},
-		Condominios:     []admin.Condominio{{ID: "101", Administradora: "adm-a"}, {ID: "202", Administradora: "adm-b"}},
-	}
-	acessoDe := func(at ...acesso.Atribuicao) acesso.Acesso {
-		papeis := map[string]acesso.Papel{}
-		for _, p := range acesso.PapeisIniciais() {
-			papeis[p.ID] = p
-		}
-		return acesso.Acesso{Papeis: papeis, Atribuicoes: at, AdministradoraDe: map[string]string{"101": "adm-a", "202": "adm-b"}}
-	}
-	condoB := acesso.Atribuicao{PapelID: "gestor_administradora", AdministradoraID: "adm-b", Escopo: acesso.EscopoCondominio("adm-b", "202")}
-
-	super := escopoDoHistorico(acessoDe(acesso.Atribuicao{PapelID: "admin_superlogica", Escopo: escopoSuperlogica}), m)
-	gestorA := escopoDoHistorico(acessoDe(naAdministradora("gestor_administradora", "adm-a")...), m)
-	avulso := escopoDoHistorico(acessoDe(condoB), m)
-	operador := escopoDoHistorico(acessoDe(naAdministradora("operador_administradora", "adm-a")...), m)
-
-	if !super.Tudo {
-		t.Errorf("Superlógica = %+v, quer Tudo", super)
-	}
-	if gestorA.Tudo || fmt.Sprint(gestorA.Administradoras, gestorA.Condominios) != "[adm-a] []" {
-		t.Errorf("gestor de A = %+v", gestorA)
-	}
-	if avulso.Tudo || fmt.Sprint(avulso.Administradoras, avulso.Condominios) != fmt.Sprint([]string{}, []string{acesso.EscopoCondominio("adm-b", "202").ID}) {
-		t.Errorf("gestor só do condomínio B = %+v", avulso)
-	}
-	if operador.Tudo || len(operador.Administradoras)+len(operador.Condominios) != 0 {
-		t.Errorf("operador = %+v, quer escopo vazio", operador)
 	}
 }

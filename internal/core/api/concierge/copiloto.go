@@ -15,7 +15,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/copiloto"
 	administracaollm "go-concierge/internal/core/administracao/llm"
 	okf "go-concierge/internal/core/catalogo/arquivos"
@@ -25,8 +24,7 @@ import (
 // API do Copiloto do Studio. POST /api/copiloto conversa com o modelo e devolve só as
 // propostas que a pessoa pode aplicar na tela, com o motivo de cada recusa; o contexto
 // mandado ao modelo é montado aqui, nunca vindo do cliente. GET /api/copiloto/estado diz
-// se há modelo. Quem pede e o que vê vêm do Acesso da Fundação, nunca de cabeçalho do
-// cliente. O log nunca leva a conversa nem o contexto, só a forma do pedido.
+// se há modelo. O log nunca leva a conversa nem o contexto, só a forma do pedido.
 
 const (
 	prazoCopiloto        = 55 * time.Second // o front espera 60 s
@@ -63,8 +61,8 @@ type estadoDoCopiloto struct {
 }
 
 func (s *servidor) rotasCopiloto(mux *http.ServeMux) {
-	mux.Handle("GET /api/copiloto/estado", s.protegidaEmAlgum(acesso.SkillsLer, s.copilotoEstado))
-	mux.Handle("POST /api/copiloto", s.protegidaEmAlgum(acesso.SkillsLer, s.comCatalogo((*servidor).copilotoPerguntar)))
+	mux.HandleFunc("GET /api/copiloto/estado", s.copilotoEstado)
+	mux.HandleFunc("POST /api/copiloto", s.comCatalogo((*servidor).copilotoPerguntar))
 }
 
 func (s *servidor) copilotoEstado(w http.ResponseWriter, _ *http.Request) {
@@ -80,18 +78,13 @@ type conversaRegistrada struct {
 }
 
 func (s *servidor) copilotoPerguntar(w http.ResponseWriter, r *http.Request) {
-	a, ok := acessoDe(r.Context())
-	if !ok {
-		responderNaoAutenticado(w)
-		return
-	}
 	inicio := time.Now()
 	gravado := &statusGravado{ResponseWriter: w, status: http.StatusOK}
-	reg := s.conversarComCopiloto(gravado, r, a)
-	s.registrarConversa(a.UsuarioID, gravado.status, reg, time.Since(inicio))
+	reg := s.conversarComCopiloto(gravado, r)
+	s.registrarConversa(gravado.status, reg, time.Since(inicio))
 }
 
-func (s *servidor) conversarComCopiloto(w http.ResponseWriter, r *http.Request, a acesso.Acesso) conversaRegistrada {
+func (s *servidor) conversarComCopiloto(w http.ResponseWriter, r *http.Request) conversaRegistrada {
 	if s.copiloto == nil {
 		writeJSON(w, http.StatusServiceUnavailable, erroAPI{Codigo: "COPILOTO_INDISPONIVEL", Mensagem: "O Copiloto está fora do ar. O resto do Studio continua funcionando."})
 		return conversaRegistrada{}
@@ -112,47 +105,32 @@ func (s *servidor) conversarComCopiloto(w http.ResponseWriter, r *http.Request, 
 		return reg
 	}
 	defer liberar()
-	if espera, ok := s.limiteCopiloto.tirarFicha(a.UsuarioID); !ok {
+	if espera, ok := s.limiteCopiloto.tirarFicha(); !ok {
 		responderOcupado(w, espera, "Você mandou muitos pedidos seguidos. Espere um pouco e tente de novo.")
 		return reg
 	}
-	ret, err := s.retratoParaCopiloto(r, corpo.Contexto, a)
+	ret, err := s.retratoParaCopiloto(r, corpo.Contexto)
 	if err != nil {
 		reg.err = err
 		s.responderErroDoRetrato(w, r, err)
 		return reg
 	}
-	quem := ret.quem
 	ctx, cancel := context.WithTimeout(r.Context(), prazoCopiloto)
 	defer cancel()
 	resp, err := s.copiloto(ctx, administracaollm.PedidoAoCopiloto{
 		Mensagem: strings.TrimSpace(corpo.Mensagem), Historico: historicoNoOrcamento(corpo.Historico),
-		Contexto: ret.contexto, Operacoes: operacoesPermitidas(corpo.Contexto.Tela, quem),
+		Contexto: ret.contexto, Operacoes: copiloto.OperacoesDaTela(corpo.Contexto.Tela),
 	})
 	if err != nil {
 		reg.err = err
 		responderErroDoModelo(w, err)
 		return reg
 	}
-	_, recusas := copiloto.Filtrar(resp.Operacoes, corpo.Contexto, quem, ret.doEscopo)
+	_, recusas := copiloto.Filtrar(resp.Operacoes, corpo.Contexto, ret.doEscopo)
 	propostas, recusas := separarPropostas(resp.Operacoes, recusas, corpo.Contexto, ret)
 	reg.propostas, reg.recusas = len(propostas), len(recusas)
 	writeJSON(w, http.StatusOK, respostaDoCopiloto{Mensagem: resp.Mensagem, Propostas: propostas, Recusas: recusas})
 	return reg
-}
-
-// quemDoCopiloto: Administradora "" (poder sobre o catálogo) só para a Superlógica, mesmo
-// quando ela olha o recorte de uma administradora; os demais ficam presos ao recorte, que
-// recorteDoUsuario nunca devolve vazio para eles.
-func quemDoCopiloto(a acesso.Acesso, recorte string) copiloto.Quem {
-	permissoes := []string{}
-	for _, p := range acesso.PermissoesEmAlgum(a) {
-		permissoes = append(permissoes, string(p))
-	}
-	if acesso.Permitido(a, acesso.SkillsLer, escopoSuperlogica) {
-		return copiloto.Quem{Permissoes: permissoes}
-	}
-	return copiloto.Quem{Permissoes: permissoes, Administradora: recorte}
 }
 
 func validarPedido(p pedidoAoCopiloto) error {
@@ -212,20 +190,11 @@ func faltaSelecao(c copiloto.Contexto) bool {
 	return false
 }
 
-// operacoesPermitidas é o que a tela aceita e a pessoa tem permissão de fazer; o resto o
-// modelo nem conhece (Filtrar confere de novo depois).
-func operacoesPermitidas(t copiloto.Tela, quem copiloto.Quem) []copiloto.TipoDeOperacao {
-	return slices.DeleteFunc(copiloto.OperacoesDaTela(t), func(tipo copiloto.TipoDeOperacao) bool {
-		return !slices.Contains(quem.Permissoes, copiloto.PermissaoDe(tipo))
-	})
-}
-
 // ---- contexto montado no servidor ----
 
 // retrato é o que o servidor sabe na hora do pedido: o contexto para o modelo e os nomes,
 // o escopo e a classificação de ferramentas para conferir a resposta.
 type retrato struct {
-	quem        copiloto.Quem
 	contexto    string
 	skills      map[string]string // nome → título
 	condominios map[string]string // id → nome, só os do escopo
@@ -237,36 +206,33 @@ func (r retrato) doEscopo(id string) bool {
 	return ok
 }
 
-// retratoParaCopiloto recorta o mapeamento como as outras leituras do Studio
-// (recorteDoUsuario e visaoPara); é desse recorte que sai quem pede.
-func (s *servidor) retratoParaCopiloto(r *http.Request, tela copiloto.Contexto, a acesso.Acesso) (retrato, error) {
+func (s *servidor) retratoParaCopiloto(r *http.Request, tela copiloto.Contexto) (retrato, error) {
 	mapa, err := s.admin.Ler(r.Context())
 	if err != nil {
 		return retrato{}, fmt.Errorf("copiloto: ler condomínios: %w", err)
 	}
-	recorte, err := recorteDoUsuario(r, mapa.Administradoras)
+	recorte, err := s.recorteDeDados(r)
 	if err != nil {
 		return retrato{}, fmt.Errorf("copiloto: recortar administradora: %w", err)
 	}
-	quem := quemDoCopiloto(a, recorte)
-	visao, _ := visaoPara(r, mapa, recorte)
+	visao := mapa.Visao(recorte)
 	return comPrazo(r, s.prazoDoCatalogo, func() (retrato, error) {
 		casos, err := s.casosDeUso()
 		if err != nil {
 			return retrato{}, fmt.Errorf("copiloto: listar skills: %w", err)
 		}
-		contexto, err := s.contextoDaTela(tela, quem, visao, casos)
+		contexto, err := s.contextoDaTela(tela, visao, casos)
 		if err != nil {
 			return retrato{}, err
 		}
 		return retrato{
-			quem: quem, contexto: contexto, skills: titulosDasSkills(casos),
+			contexto: contexto, skills: titulosDasSkills(casos),
 			condominios: nomesDosCondominios(visao.Condominios), escrita: escritaDoCatalogo(s.cat.RecursosNexus()),
 		}, nil
 	})
 }
 
-func (s *servidor) contextoDaTela(tela copiloto.Contexto, quem copiloto.Quem, visao admin.Mapeamento, casos []casoDeUso) (string, error) {
+func (s *servidor) contextoDaTela(tela copiloto.Contexto, visao admin.Mapeamento, casos []casoDeUso) (string, error) {
 	cabecalho := "Tela: " + string(tela.Tela) + "\n"
 	var conteudo any
 	switch tela.Tela {
@@ -283,7 +249,7 @@ func (s *servidor) contextoDaTela(tela copiloto.Contexto, quem copiloto.Quem, vi
 	case copiloto.TelaSkills:
 		conteudo = map[string]any{"skills": resumosDasSkills(casos)}
 	case copiloto.TelaAvancado:
-		arquivo, err := s.arquivoParaCopiloto(tela, quem)
+		arquivo, err := s.arquivoParaCopiloto(tela)
 		if err != nil {
 			return "", err
 		}
@@ -357,10 +323,7 @@ func condominioParaCopiloto(visao admin.Mapeamento, id string, casos []casoDeUso
 	}
 }
 
-func (s *servidor) arquivoParaCopiloto(tela copiloto.Contexto, quem copiloto.Quem) (string, error) {
-	if !slices.Contains(quem.Permissoes, string(acesso.StudioAvancado)) {
-		return "Sem acesso ao Avançado.", nil
-	}
+func (s *servidor) arquivoParaCopiloto(tela copiloto.Contexto) (string, error) {
 	if tela.Agente == "" || tela.Caminho == "" {
 		return "Nenhum arquivo aberto.", nil
 	}
@@ -549,10 +512,10 @@ func responderErroDoModelo(w http.ResponseWriter, err error) {
 	}
 }
 
-func (s *servidor) registrarConversa(usuarioID string, status int, reg conversaRegistrada, duracao time.Duration) {
+func (s *servidor) registrarConversa(status int, reg conversaRegistrada, duracao time.Duration) {
 	atributos := []any{
 		"operacao", "copiloto.perguntar", "durationMs", duracao.Milliseconds(), "status", status,
-		"usuario_id", usuarioID, "tela", string(reg.tela), "propostas", reg.propostas, "recusas", reg.recusas,
+		"tela", string(reg.tela), "propostas", reg.propostas, "recusas", reg.recusas,
 	}
 	nivel := slog.LevelInfo
 	if reg.err != nil {

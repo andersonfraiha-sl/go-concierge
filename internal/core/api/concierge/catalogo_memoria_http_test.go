@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/regras"
 	"go-concierge/internal/core/banco/bancotest"
 	"go-concierge/internal/core/catalogo"
@@ -53,7 +52,7 @@ func ambienteCatalogoPostgres(t *testing.T) (ambienteRotas, *catalogo.Postgres) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &servidor{acessos: acessosFake{atribuicoes: usuariosTeste(), mapeamento: repo, concessoes: map[string][]acesso.Concessao{}}, autenticador: autenticadorDev{}, authMode: authModeDev, cat: cat, catalogoStudio: &repositorioCatalogo{banco: pg, recursos: fonte, prepararRecursos: func(c *okf.Catalogo) func() func() []okf.Recurso {
+	s := &servidor{cat: cat, catalogoStudio: &repositorioCatalogo{banco: pg, recursos: fonte, prepararRecursos: func(c *okf.Catalogo) func() func() []okf.Recurso {
 		return prepararRecursosDoRetrato(c, "cond-001", nil, nil)
 	}}, account: "cond-001", nexus: "instantâneo", catalogoNexusStore: store, banco: b, regras: regras.NovoPostgres(b.Ent), admin: repo, atende: &atende.Servico{Agente: relConcierge}, log: log.New(io.Discard, "", 0), registro: slog.New(slog.NewJSONHandler(io.Discard, nil)), chaveDeIntegracao: []byte(chaveDeTeste)}
 	return ambienteRotas{s: s, repo: repo, handler: s.rotear(nil)}, pg
@@ -245,7 +244,7 @@ func TestEdicaoStudioNaoAlteraRetratoDeExecucaoJaCarregado(t *testing.T) {
 
 func requisicaoCatalogo(amb ambienteRotas, metodo, rota string, corpo []byte) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(metodo, rota, bytes.NewReader(corpo))
-	req.Header.Set("X-Dev-Usuario", "admin")
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Header.Set("Authorization", "Bearer "+chaveDeTeste)
 	w := httptest.NewRecorder()
 	amb.handler.ServeHTTP(w, req)
@@ -378,29 +377,29 @@ func TestLotesPostgresValidamContraErrosPreexistentes(t *testing.T) {
 	}
 }
 
-func TestPermissoesEAlcanceDoCatalogoPostgres(t *testing.T) {
+func TestCatalogoPostgresSemLogin(t *testing.T) {
 	amb, _ := ambienteCatalogoPostgres(t)
-	antes := amb.pedir(t, "admin", http.MethodGet, "/api/skills/liberacao-visitante", "")
+	rota := "/api/skills/liberacao-visitante"
+	antes := amb.pedir(t, http.MethodGet, rota, "")
 	if antes.Code != http.StatusOK {
-		t.Fatalf("leitura do admin: %d %s", antes.Code, antes.Body.String())
+		t.Fatalf("leitura anônima: %d %s", antes.Code, antes.Body.String())
 	}
-	leitor := amb.pedir(t, "gestor-a", http.MethodGet, "/api/skills/liberacao-visitante", "")
-	if leitor.Code != http.StatusOK {
-		t.Fatalf("leitura do gestor: %d %s", leitor.Code, leitor.Body.String())
+	var lido textosLidos
+	if err := json.Unmarshal(antes.Body.Bytes(), &lido); err != nil {
+		t.Fatal(err)
 	}
-	for _, rota := range []struct{ metodo, caminho, corpo string }{
-		{http.MethodPost, "/api/skills", `{"nome":"nao-criar","titulo":"Não criar"}`},
-		{http.MethodPut, "/api/skills/liberacao-visitante/textos", `{}`},
-		{http.MethodDelete, "/api/skills/liberacao-visitante", ""},
-	} {
-		res := amb.pedir(t, "gestor-a", rota.metodo, rota.caminho, rota.corpo)
-		if res.Code != http.StatusForbidden {
-			t.Fatalf("%s %s: %d %s", rota.metodo, rota.caminho, res.Code, res.Body.String())
-		}
+	lido.Textos.Resumo = "Resumo editado sem login"
+	corpo, err := json.Marshal(textosParaGravar{Versao: lido.Versao, Textos: lido.Textos})
+	if err != nil {
+		t.Fatal(err)
 	}
-	depois := amb.pedir(t, "admin", http.MethodGet, "/api/skills/liberacao-visitante", "")
-	if depois.Code != http.StatusOK || !bytes.Equal(antes.Body.Bytes(), depois.Body.Bytes()) {
-		t.Fatal("pedido sem permissão alterou catálogo")
+	w := amb.pedir(t, http.MethodPut, rota+"/textos", string(corpo))
+	if w.Code != http.StatusOK {
+		t.Fatalf("edição anônima: %d %s", w.Code, w.Body.String())
+	}
+	depois := amb.pedir(t, http.MethodGet, rota, "")
+	if depois.Code != http.StatusOK || !bytes.Contains(depois.Body.Bytes(), []byte(lido.Textos.Resumo)) {
+		t.Fatalf("releitura anônima: %d %s", depois.Code, depois.Body.String())
 	}
 }
 
@@ -779,6 +778,8 @@ func TestEdicaoStudioAtualizaCarteiraEPreenchimentoNoMesmoProcesso(t *testing.T)
 	amb.s.atende.Mapeamento = mapeamentoParaPedido{amb.repo}
 	amb.s.atende.Sessoes = atende.NewSessoes(storeSessoes)
 	amb.s.atende.Pedidos = storePedidos
+	amb.s.sessoesAdmin = storeSessoes
+	amb.s.pedidosAdmin = storePedidos
 	amb.s.atende.Config = harness.Config{Mock: true, Env: func(string) string { return "" }}
 	amb.s.outbox = &atende.Outbox{}
 	amb.s.atende.Sender = amb.s.outbox

@@ -1,5 +1,4 @@
 import { Box, Chip, Typography } from '@mui/material';
-import { useEu } from '@/acesso/eu';
 import { PESOS, RAIOS, TIPOS, tokens } from '@/theme/tokens';
 import { useCopiloto } from './CopilotoProvider';
 import { sugestoesPara } from './sugestoes';
@@ -9,8 +8,7 @@ const DESCRICAO = 'Peça uma mudança, uma explicação ou uma skill nova. Nada 
 
 export function EstadoVazio() {
   const { contexto, enviar } = useCopiloto();
-  const { data: eu } = useEu();
-  const sugestoes = eu ? sugestoesPara(contexto, eu) : [];
+  const sugestoes = sugestoesPara(contexto);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>

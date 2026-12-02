@@ -466,7 +466,13 @@ func (s *Servico) carregarCarteira(ctx context.Context, c escopo.Contato) (pedid
 	pendente, existe := s.pedidosPendentes[chave]
 	s.pedidoMu.Unlock()
 	if existe {
-		if err := s.Pedidos.Gravar(ctx, c, pendente); err != nil {
+		if stores, ok := ctx.Value(chaveStoresOperacao{}).(storesOperacao); ok && stores.somenteLeituraPedidos {
+			if _, err := s.pedidosDoContexto(ctx).Ler(ctx, c); err != nil {
+				return pedidos.Carteira{}, err
+			}
+			return pendente, nil
+		}
+		if err := s.pedidosDoContexto(ctx).Gravar(ctx, c, pendente); err != nil {
 			if errors.Is(err, ErrGravacaoRecusada) {
 				s.pedidoMu.Lock()
 				delete(s.pedidosPendentes, chave)
@@ -483,7 +489,7 @@ func (s *Servico) carregarCarteira(ctx context.Context, c escopo.Contato) (pedid
 		delete(s.pedidosPendentes, chave)
 		s.pedidoMu.Unlock()
 	}
-	return s.Pedidos.Ler(ctx, c)
+	return s.pedidosDoContexto(ctx).Ler(ctx, c)
 }
 
 func (s *Servico) bloqueioCarteira(c escopo.Contato) error {
@@ -539,7 +545,7 @@ func (s *Servico) salvarCarteira(ctx context.Context, c escopo.Contato, cart ped
 		return err
 	}
 	chave := c.Chave()
-	if err := s.Pedidos.Gravar(ctx, c, cart); err != nil {
+	if err := s.pedidosDoContexto(ctx).Gravar(ctx, c, cart); err != nil {
 		if errors.Is(err, ErrGravacaoRecusada) {
 			s.pedidoMu.Lock()
 			delete(s.pedidosPendentes, chave)
@@ -609,7 +615,7 @@ func (s *Servico) gravarMemoria(ctx context.Context, c escopo.Contato, m memoria
 	if err != nil {
 		return err
 	}
-	if err := s.Memorias.Gravar(ctx, c, normalizada); err != nil {
+	if err := s.memoriasDoContexto(ctx).Gravar(ctx, c, normalizada); err != nil {
 		if errors.Is(err, ErrGravacaoIncerta) {
 			err = errors.Join(ErrGravacaoIncerta, err)
 			s.bloquearMemoriaIncerta(c, dados, err)
@@ -633,7 +639,7 @@ func (s *Servico) EsquecerMemoria(ctx context.Context, c escopo.Contato, chave s
 	if err := s.bloqueioMemoria(c); err != nil {
 		return memoria.Memoria{}, err
 	}
-	m, err := s.Memorias.Ler(ctx, c)
+	m, err := s.memoriasDoContexto(ctx).Ler(ctx, c)
 	if err != nil {
 		return m, err
 	}

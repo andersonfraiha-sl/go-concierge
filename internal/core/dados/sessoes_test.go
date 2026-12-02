@@ -19,7 +19,6 @@ import (
 	"go-concierge/internal/harness/canais"
 	"go-concierge/internal/harness/ganchos/auditoria"
 	"go-concierge/internal/harness/pedidos"
-	"go-concierge/internal/identidade"
 )
 
 type sessaoComFalha struct {
@@ -89,14 +88,14 @@ func TestSessoesRoteadasReservamOperacoesAdministrativas(t *testing.T) {
 	if _, err := sessoes.Listar(t.Context(), r.CompanyID, 10); !errors.Is(err, atende.ErrEscopoSessao) {
 		t.Fatalf("listagem sem principal: %v", err)
 	}
-	ctxAdmin := atende.ComEscopoSessao(identidade.ComUsuario(t.Context(), "usuario"), r.CompanyID, uuid.Nil)
-	if err := sessoes.Salvar(ctxAdmin, r); !errors.Is(err, atende.ErrEscopoSessao) {
-		t.Fatalf("principal sem prova: %v", err)
+	ctxSemCanal := atende.ComEscopoSessao(t.Context(), r.CompanyID, uuid.Nil)
+	if err := sessoes.Salvar(ctxSemCanal, r); !errors.Is(err, atende.ErrEscopoSessao) {
+		t.Fatalf("runtime sem canal: %v", err)
 	}
 	if err := store.Salvar(atende.ComEscopoSessao(t.Context(), r.CompanyID, r.ChannelID), r); err != nil {
 		t.Fatal(err)
 	}
-	ctxRuntime := atende.ComEscopoSessao(identidade.ComoRuntime(ctxAdmin), r.CompanyID, r.ChannelID)
+	ctxRuntime := atende.ComEscopoSessao(t.Context(), r.CompanyID, r.ChannelID)
 	if _, achou, err := sessoes.Carregar(ctxRuntime, r.ID); err != nil || !achou || repo.chamadas.Load() != 1 {
 		t.Fatalf("runtime: achou=%v chamadas=%d erro=%v", achou, repo.chamadas.Load(), err)
 	}

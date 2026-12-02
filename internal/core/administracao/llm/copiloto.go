@@ -157,7 +157,7 @@ func promptDoCopiloto(p PedidoAoCopiloto) string {
 		b.WriteString("- nenhuma: aqui você só explica; mande \"operacoes\": [].\n")
 	}
 	for _, t := range p.Operacoes {
-		if copiloto.PermissaoDe(t) == "" {
+		if !copiloto.TipoConhecido(t) {
 			continue
 		}
 		fmt.Fprintf(&b, "- %s\n", formaDaOperacao(t))

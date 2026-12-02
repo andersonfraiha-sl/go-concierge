@@ -1,7 +1,6 @@
 import { Autocomplete, Box, InputBase, type SxProps, type Theme } from '@mui/material';
 import { type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { pode, podeVerCondominios, useEu } from '@/acesso/eu';
 import { useEstado } from '@/condominios/contratos';
 import { contemBusca } from '@/shared/busca';
 import { useSkills } from '@/skills/contratos';
@@ -39,12 +38,8 @@ const ESTILO_DO_CAMPO: SxProps<Theme> = {
 
 /** Só busca as listas quando a pessoa usa a busca: abrir uma tela não paga por ela. */
 function useAchados(emUso: boolean): Achado[] {
-  const { data: eu } = useEu();
-  const veSkills = eu !== undefined && pode(eu, 'skills.ler');
-  const veCondominios = eu !== undefined && podeVerCondominios(eu);
-  const skills = useSkills({ enabled: emUso && veSkills }).data?.skills ?? [];
-  const condominios =
-    useEstado({ enabled: emUso && veCondominios }).data?.mapeamento.condominios ?? [];
+  const skills = useSkills({ enabled: emUso }).data?.skills ?? [];
+  const condominios = useEstado({ enabled: emUso }).data?.mapeamento.condominios ?? [];
 
   const achadosDeSkills: Achado[] = skills.map((skill) => ({
     grupo: 'Skills',
@@ -56,7 +51,7 @@ function useAchados(emUso: boolean): Achado[] {
     rotulo: condominio.nome,
     destino: `/condominios/${encodeURIComponent(condominio.id)}?company_id=${encodeURIComponent(condominio.administradora_id)}`,
   }));
-  return [...(veSkills ? achadosDeSkills : []), ...(veCondominios ? achadosDeCondominios : [])];
+  return [...achadosDeSkills, ...achadosDeCondominios];
 }
 
 /** Busca global da barra: filtra skills e condomínios já carregados e abre o escolhido. */

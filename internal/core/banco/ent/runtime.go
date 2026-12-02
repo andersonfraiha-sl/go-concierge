@@ -4,9 +4,7 @@ package ent
 
 import (
 	"go-concierge/internal/core/banco/ent/administradora"
-	"go-concierge/internal/core/banco/ent/atribuicao"
 	"go-concierge/internal/core/banco/ent/catalogoarquivo"
-	"go-concierge/internal/core/banco/ent/concessao"
 	"go-concierge/internal/core/banco/ent/condominio"
 	"go-concierge/internal/core/banco/ent/ganchosauditoria"
 	"go-concierge/internal/core/banco/ent/ganchosregra"
@@ -15,8 +13,6 @@ import (
 	"go-concierge/internal/core/banco/ent/memoriacontato"
 	"go-concierge/internal/core/banco/ent/memoriafato"
 	"go-concierge/internal/core/banco/ent/orientacao"
-	"go-concierge/internal/core/banco/ent/papel"
-	"go-concierge/internal/core/banco/ent/papelpermissao"
 	"go-concierge/internal/core/banco/ent/payload"
 	"go-concierge/internal/core/banco/ent/pedido"
 	"go-concierge/internal/core/banco/ent/pedidoevento"
@@ -26,7 +22,6 @@ import (
 	"go-concierge/internal/core/banco/ent/skillaviso"
 	"go-concierge/internal/core/banco/ent/skillcamada"
 	"go-concierge/internal/core/banco/ent/skillversao"
-	"go-concierge/internal/core/banco/ent/usuario"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,20 +41,6 @@ func init() {
 	administradoraDescID := administradoraFields[0].Descriptor()
 	// administradora.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	administradora.IDValidator = administradoraDescID.Validators[0].(func(string) error)
-	atribuicaoFields := schema.Atribuicao{}.Fields()
-	_ = atribuicaoFields
-	// atribuicaoDescUsuarioID is the schema descriptor for usuario_id field.
-	atribuicaoDescUsuarioID := atribuicaoFields[0].Descriptor()
-	// atribuicao.UsuarioIDValidator is a validator for the "usuario_id" field. It is called by the builders before save.
-	atribuicao.UsuarioIDValidator = atribuicaoDescUsuarioID.Validators[0].(func(string) error)
-	// atribuicaoDescPapelID is the schema descriptor for papel_id field.
-	atribuicaoDescPapelID := atribuicaoFields[1].Descriptor()
-	// atribuicao.PapelIDValidator is a validator for the "papel_id" field. It is called by the builders before save.
-	atribuicao.PapelIDValidator = atribuicaoDescPapelID.Validators[0].(func(string) error)
-	// atribuicaoDescEscopoTipo is the schema descriptor for escopo_tipo field.
-	atribuicaoDescEscopoTipo := atribuicaoFields[2].Descriptor()
-	// atribuicao.EscopoTipoValidator is a validator for the "escopo_tipo" field. It is called by the builders before save.
-	atribuicao.EscopoTipoValidator = atribuicaoDescEscopoTipo.Validators[0].(func(string) error)
 	catalogoarquivoFields := schema.CatalogoArquivo{}.Fields()
 	_ = catalogoarquivoFields
 	// catalogoarquivoDescSha256 is the schema descriptor for sha256 field.
@@ -70,20 +51,6 @@ func init() {
 	catalogoarquivoDescID := catalogoarquivoFields[0].Descriptor()
 	// catalogoarquivo.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	catalogoarquivo.IDValidator = catalogoarquivoDescID.Validators[0].(func(string) error)
-	concessaoFields := schema.Concessao{}.Fields()
-	_ = concessaoFields
-	// concessaoDescAdministradoraID is the schema descriptor for administradora_id field.
-	concessaoDescAdministradoraID := concessaoFields[0].Descriptor()
-	// concessao.AdministradoraIDValidator is a validator for the "administradora_id" field. It is called by the builders before save.
-	concessao.AdministradoraIDValidator = concessaoDescAdministradoraID.Validators[0].(func(string) error)
-	// concessaoDescPapelID is the schema descriptor for papel_id field.
-	concessaoDescPapelID := concessaoFields[1].Descriptor()
-	// concessao.PapelIDValidator is a validator for the "papel_id" field. It is called by the builders before save.
-	concessao.PapelIDValidator = concessaoDescPapelID.Validators[0].(func(string) error)
-	// concessaoDescPermissao is the schema descriptor for permissao field.
-	concessaoDescPermissao := concessaoFields[2].Descriptor()
-	// concessao.PermissaoValidator is a validator for the "permissao" field. It is called by the builders before save.
-	concessao.PermissaoValidator = concessaoDescPermissao.Validators[0].(func(string) error)
 	condominioFields := schema.Condominio{}.Fields()
 	_ = condominioFields
 	// condominioDescNome is the schema descriptor for nome field.
@@ -236,22 +203,6 @@ func init() {
 	orientacaoDescGeral := orientacaoFields[3].Descriptor()
 	// orientacao.DefaultGeral holds the default value on creation for the geral field.
 	orientacao.DefaultGeral = orientacaoDescGeral.Default.(string)
-	papelFields := schema.Papel{}.Fields()
-	_ = papelFields
-	// papelDescID is the schema descriptor for id field.
-	papelDescID := papelFields[0].Descriptor()
-	// papel.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	papel.IDValidator = papelDescID.Validators[0].(func(string) error)
-	papelpermissaoFields := schema.PapelPermissao{}.Fields()
-	_ = papelpermissaoFields
-	// papelpermissaoDescPapelID is the schema descriptor for papel_id field.
-	papelpermissaoDescPapelID := papelpermissaoFields[0].Descriptor()
-	// papelpermissao.PapelIDValidator is a validator for the "papel_id" field. It is called by the builders before save.
-	papelpermissao.PapelIDValidator = papelpermissaoDescPapelID.Validators[0].(func(string) error)
-	// papelpermissaoDescPermissao is the schema descriptor for permissao field.
-	papelpermissaoDescPermissao := papelpermissaoFields[1].Descriptor()
-	// papelpermissao.PermissaoValidator is a validator for the "permissao" field. It is called by the builders before save.
-	papelpermissao.PermissaoValidator = papelpermissaoDescPermissao.Validators[0].(func(string) error)
 	payloadFields := schema.Payload{}.Fields()
 	_ = payloadFields
 	// payloadDescRecurso is the schema descriptor for recurso field.
@@ -360,14 +311,4 @@ func init() {
 	skillversaoDescCriadoEm := skillversaoFields[12].Descriptor()
 	// skillversao.DefaultCriadoEm holds the default value on creation for the criado_em field.
 	skillversao.DefaultCriadoEm = skillversaoDescCriadoEm.Default.(func() time.Time)
-	usuarioFields := schema.Usuario{}.Fields()
-	_ = usuarioFields
-	// usuarioDescNome is the schema descriptor for nome field.
-	usuarioDescNome := usuarioFields[1].Descriptor()
-	// usuario.NomeValidator is a validator for the "nome" field. It is called by the builders before save.
-	usuario.NomeValidator = usuarioDescNome.Validators[0].(func(string) error)
-	// usuarioDescID is the schema descriptor for id field.
-	usuarioDescID := usuarioFields[0].Descriptor()
-	// usuario.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	usuario.IDValidator = usuarioDescID.Validators[0].(func(string) error)
 }

@@ -24,10 +24,10 @@ func TestConfiguracaoPublicaProtegeCredenciaisDestinoEResposta(t *testing.T) {
 	config := execucao.Configuracao{Canal: canais.Canal{ID: id, CompanyID: "empresa", Habilitado: true}, Casos: []canais.Caso{}, Arquivos: []catalogo.Arquivo{}}
 	chamadas := 0
 	redirecionar := false
-	cliente := Cliente{BaseURL: "http://localhost:8090", Token: "token-teste", UsuarioDev: "admin-superlogica"}
+	cliente := Cliente{BaseURL: "http://localhost:8090", Token: "token-teste"}
 	cliente.HTTP = &http.Client{Transport: transporteTeste(func(req *http.Request) (*http.Response, error) {
 		chamadas++
-		if req.URL.Host != "localhost:8090" || req.Header.Get("Authorization") != "Bearer token-teste" || req.Header.Get("X-Dev-Usuario") != "admin-superlogica" || req.URL.Query().Get("company_id") != "empresa" || req.URL.Query().Get("channel_id") != id.String() {
+		if req.URL.Host != "localhost:8090" || req.Header.Get("Authorization") != "Bearer token-teste" || req.Header.Get("X-Dev-Usuario") != "" || req.URL.Query().Get("company_id") != "empresa" || req.URL.Query().Get("channel_id") != id.String() {
 			t.Fatal("requisição fora do contrato público autenticado")
 		}
 		if redirecionar {

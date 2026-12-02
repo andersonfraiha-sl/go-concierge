@@ -5,7 +5,7 @@ import { caminhoDeDocumento, caminhoDeRegra } from '@/catalogo/contratos';
 import { digitarNoFim } from '@/test/editorRico';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
-import { AGENTE, agenteLido, arquivo, construtor, gestor } from './fixturesDeAbas';
+import { AGENTE, agenteLido, arquivo } from './fixturesDeAbas';
 import { RegrasAba } from './RegrasAba';
 
 const politicas = caminhoDeRegra('politicas.md');
@@ -25,7 +25,6 @@ function Alternavel() {
 }
 
 const rotasBase = () => ({
-  'GET /api/eu': () => json(construtor),
   'GET /api/agente': () =>
     json(
       agenteLido({
@@ -42,7 +41,6 @@ const rotasBase = () => ({
 describe('RegrasAba', () => {
   it('showsKnowledgePanelFromTheSideTab', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/agente': () =>
         json(
           agenteLido({
@@ -230,15 +228,6 @@ describe('RegrasAba', () => {
     expect(await screen.findByRole('textbox', { name: 'Politicas' })).toBeInTheDocument();
   });
 
-  it('gestorReadsOnly', async () => {
-    responderCom({ ...rotasBase(), 'GET /api/eu': () => json(gestor) });
-    montar();
-    const campo = await screen.findByRole('textbox', { name: 'Politicas' });
-    expect(campo).toHaveAttribute('aria-readonly', 'true');
-    expect(screen.queryByRole('button', { name: 'Nova regra' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Excluir Politicas' })).not.toBeInTheDocument();
-  });
-
   it('titledRegrasGeraisForConcierge', async () => {
     responderCom(rotasBase());
     renderComProvedores(<RegrasAba caminho={AGENTE} titulo="Regras gerais" />);
@@ -252,7 +241,6 @@ describe('RegrasAba', () => {
   it('splitsOneFileIntoACardPerHeading', async () => {
     const corpos: unknown[] = [];
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/agente': () => json(agenteLido({ regras: [arquivo(politicas)] })),
       'GET /api/arquivo': () =>
         json({

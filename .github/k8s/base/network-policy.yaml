@@ -1,7 +1,4 @@
-# O serviço confia no cabeçalho X-Authenticated-User-Email (AUTH_MODE=proxy). Isso só é
-# seguro se nada alcança o pod sem passar pelo proxy de identidade: por isso o ingress aceita
-# apenas os pods go-concierge-auth, e só na 8080. Sem esta política, qualquer pod do cluster
-# poderia forjar o cabeçalho e entrar como admin.
+# O ingresso ao serviço passa pelos pods go-concierge-auth na porta 8080.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

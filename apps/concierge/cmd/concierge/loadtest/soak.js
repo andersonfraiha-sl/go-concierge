@@ -5,7 +5,7 @@ import http from 'k6/http';
 import { sleep } from 'k6';
 
 const BASE = __ENV.BASE_URL || 'http://127.0.0.1:18092';
-const HEADERS = { 'X-Dev-Usuario': __ENV.DEV_USUARIO || 'admin-superlogica' };
+const HEADERS = {};
 
 export const options = {
   vus: Number(__ENV.VUS || 5),
@@ -17,6 +17,5 @@ export const options = {
 
 export default function () {
   http.get(`${BASE}/api/skills`, { headers: HEADERS });
-  http.get(`${BASE}/api/eu`, { headers: HEADERS });
   sleep(1);
 }

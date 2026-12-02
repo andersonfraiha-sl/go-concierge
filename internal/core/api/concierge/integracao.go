@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/regras"
 	"go-concierge/internal/core/catalogo"
 	okf "go-concierge/internal/core/catalogo/arquivos"
@@ -60,9 +59,9 @@ type arquivoDoPacote struct {
 }
 
 type papelDoPacote struct {
-	ID         string             `json:"id"`
-	HerdaDe    string             `json:"herda_de,omitempty"`
-	Permissoes []acesso.Permissao `json:"permissoes"`
+	ID         string   `json:"id"`
+	HerdaDe    string   `json:"herda_de,omitempty"`
+	Permissoes []string `json:"permissoes"`
 }
 
 type ganchosDoPacote struct {
@@ -96,7 +95,7 @@ func (s *servidor) comChaveDeIntegracao(h http.HandlerFunc) http.HandlerFunc {
 				s.responderErroInterno(w, r, "emitir identidade de integração", err)
 				return
 			}
-			ctx := identidade.ComProva(identidade.ComUsuario(r.Context(), "integracao"), prova)
+			ctx := identidade.ComProva(r.Context(), prova)
 			r = r.WithContext(ctx)
 		}
 		h(w, r)
@@ -153,18 +152,9 @@ func (s *servidor) montarPacote(r *http.Request, adm string) (pacote, error) {
 		CasosDeUso: casos,
 		Recursos:   recursos,
 		Mapeamento: m.Visao(adm),
-		Papeis:     papeisDoPacote(),
+		Papeis:     []papelDoPacote{},
 		Ganchos:    ganchosDoPacote{Fixos: nomesDosFixos(), Regras: regrasDoPacote(gravadas, adm)},
 	}, nil
-}
-
-func papeisDoPacote() []papelDoPacote {
-	iniciais := acesso.PapeisIniciais()
-	out := make([]papelDoPacote, len(iniciais))
-	for i, p := range iniciais {
-		out[i] = papelDoPacote{ID: p.ID, HerdaDe: p.HerdaDe, Permissoes: p.Permissoes}
-	}
-	return out
 }
 
 // regrasDoPacote: com adm, as dela e as globais; sem adm, todas.

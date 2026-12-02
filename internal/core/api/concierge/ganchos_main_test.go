@@ -16,14 +16,12 @@ import (
 
 	"go.opentelemetry.io/otel/metric/noop"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/regras"
 	atendeapi "go-concierge/internal/core/api/atende"
 	"go-concierge/internal/core/banco/bancotest"
 	okf "go-concierge/internal/core/catalogo/arquivos"
 	"go-concierge/internal/core/dados"
 	"go-concierge/internal/entrada"
-	"go-concierge/internal/escopo"
 	harness "go-concierge/internal/harness/agentes"
 	atende "go-concierge/internal/harness/atendimento"
 	"go-concierge/internal/harness/ganchos"
@@ -55,24 +53,19 @@ func montarGanchosParaTeste(t *testing.T, s *servidor) (*ganchos.Conjunto, *audi
 	return s.montarGanchos(t.Context(), noop.NewMeterProvider().Meter("ganchos"), auditoriaTransporte{cliente: cliente, store: store})
 }
 
-type acessoDinamicoTeste struct{ servidor *servidor }
-
-func (a acessoDinamicoTeste) Carregar(ctx context.Context, usuario string, imp escopo.Implantacao) (acesso.Acesso, error) {
-	return a.servidor.acessos.Carregar(ctx, usuario, imp)
-}
-
 func ligarConsultasParaTeste(t *testing.T, s *servidor) {
 	t.Helper()
 	autoridade, err := identidade.NovaAutoridade()
 	if err != nil {
 		t.Fatal(err)
 	}
-	servico, cliente, _, err := dados.IniciarConfigurado(dados.Config{Turno: dados.NovoGravadorPostgres(s.banco), Acessos: dados.NovosAcessosPrivados(autoridade.Verificador(), acessoDinamicoTeste{s}, s.implantacao), Consultas: dados.NovasConsultasPostgres(s.banco, nil)})
+	servico, runtime, _, err := dados.IniciarConfigurado(dados.Config{Turno: dados.NovoGravadorPostgres(s.banco), Regras: s.regras, AdministracaoPrivada: dados.NovasOperacoesAdministrativas(autoridade.Verificador(), s.implantacao), Consultas: dados.NovasConsultasPostgres(s.banco, nil)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = servico.Fechar(context.Background()) })
-	s.autoridade, s.consultas = autoridade, dados.NovasConsultas(cliente)
+	s.consultas = dados.NovasConsultas(servico.ClienteAdministrativo())
+	s.regras = dados.NovasRegrasAdministrativas(servico.ClienteAdministrativo(), runtime)
 }
 
 func TestConjuntoDoMainTemTodosOsFixos(t *testing.T) {

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { useEstado } from './contratos';
-import { construtor, estadoFalso, gestor, rotasBase } from './estadoFalso';
+import { estadoFalso, rotasBase } from './estadoFalso';
 import { MatrizDeSkills } from './MatrizDeSkills';
 import { gravador } from './paginaDeTeste';
 
@@ -46,7 +46,7 @@ const abrirMatriz = (opcoes: { editavel?: boolean } = {}) =>
 describe('MatrizDeSkills', () => {
   it('togglesCellForCondominio', async () => {
     const { corpos, handlers } = gravador('PUT /api/admin/habilitacao');
-    responderCom({ ...rotasBase(construtor), ...handlers });
+    responderCom({ ...rotasBase(), ...handlers });
     const { user } = abrirMatriz();
 
     await user.click(await screen.findByRole('switch', { name: 'Agendar mudança em Vila Verde' }));
@@ -62,7 +62,7 @@ describe('MatrizDeSkills', () => {
 
   it('marksOwnDecision', async () => {
     responderCom({
-      ...rotasBase(construtor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(estadoComDecisaoPropria),
     });
     abrirMatriz();
@@ -74,7 +74,7 @@ describe('MatrizDeSkills', () => {
   });
 
   it('opensDrawerFromCell', async () => {
-    responderCom(rotasBase(construtor));
+    responderCom(rotasBase());
     const { user } = abrirMatriz();
 
     await user.click(
@@ -87,7 +87,7 @@ describe('MatrizDeSkills', () => {
   });
 
   it('opensDrawerFromCellWithKeyboard', async () => {
-    responderCom(rotasBase(construtor));
+    responderCom(rotasBase());
     const { user } = abrirMatriz();
 
     const botaoDaCelula = await screen.findByRole('button', {
@@ -101,7 +101,7 @@ describe('MatrizDeSkills', () => {
 
   it('togglingSwitchDoesNotOpenDrawer', async () => {
     const { handlers } = gravador('PUT /api/admin/habilitacao');
-    responderCom({ ...rotasBase(construtor), ...handlers });
+    responderCom({ ...rotasBase(), ...handlers });
     const { user } = abrirMatriz();
 
     await user.click(await screen.findByRole('switch', { name: 'Agendar mudança em Vila Verde' }));
@@ -109,17 +109,17 @@ describe('MatrizDeSkills', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('locksDefaultColumnForGestor', async () => {
-    responderCom(rotasBase(gestor));
+  it('permite editar a coluna padrão', async () => {
+    responderCom(rotasBase());
     abrirMatriz();
 
-    expect(await screen.findByRole('switch', { name: 'Agendar mudança em Padrão' })).toBeDisabled();
+    expect(await screen.findByRole('switch', { name: 'Agendar mudança em Padrão' })).toBeEnabled();
     expect(screen.getByRole('switch', { name: 'Agendar mudança em Vila Verde' })).toBeEnabled();
   });
 
   it('filtersColumnsByAdministradora', async () => {
     responderCom({
-      ...rotasBase(construtor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(estadoComDuasAdministradoras),
     });
     const { user } = abrirMatriz();
@@ -131,12 +131,11 @@ describe('MatrizDeSkills', () => {
     expect(screen.queryByRole('columnheader', { name: 'Bosque Azul' })).not.toBeInTheDocument();
   });
 
-  it('locksAdministradoraFilterForGestor', async () => {
-    responderCom(rotasBase(gestor));
+  it('permite escolher a administradora', async () => {
+    responderCom(rotasBase());
     abrirMatriz();
 
     const filtro = await screen.findByLabelText('Administradora');
-    expect(filtro).toBeDisabled();
-    expect(filtro).toHaveValue('adm-exemplo');
+    expect(filtro).toBeEnabled();
   });
 });

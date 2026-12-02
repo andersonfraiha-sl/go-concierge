@@ -1,19 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { AvancadoPage } from './AvancadoPage';
-
-const construtor: Eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'studio.avancado'],
-  administradoraId: null,
-  dev: false,
-};
-const gestorAvancado: Eu = { ...construtor, papel: 'gestor_avancado', administradoraId: 'adm-1' };
 
 const arvore = {
   agentes: [
@@ -54,9 +43,8 @@ const orquestracao = {
 
 type Rota = (req: Request) => Response | Promise<Response>;
 
-function rotas(eu: Eu, extras: Record<string, Rota> = {}): Record<string, Rota> {
+function rotas(extras: Record<string, Rota> = {}): Record<string, Rota> {
   return {
-    'GET /api/eu': () => json(eu),
     'GET /api/skills': () => json({ assistente: 'concierge', skills: [] }),
     'GET /api/agentes': () => json(arvore),
     'GET /api/agente': () => json(agente),
@@ -79,9 +67,7 @@ function gravadorDe(chave: string, corpos: unknown[], resposta: unknown): Record
 describe('AvancadoPage', () => {
   it('opensAndSavesFile', async () => {
     const corpos: unknown[] = [];
-    responderCom(
-      rotas(construtor, gravadorDe('PUT /api/arquivo', corpos, { salvo: 'rules/politicas.md' })),
-    );
+    responderCom(rotas(gravadorDe('PUT /api/arquivo', corpos, { salvo: 'rules/politicas.md' })));
     const { user } = renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=arquivos' });
     await user.click(await screen.findByRole('button', { name: 'politicas.md' }));
     const editor = await screen.findByDisplayValue('Regra antiga');
@@ -100,7 +86,7 @@ describe('AvancadoPage', () => {
   });
 
   it('cancelsEditAndRestoresSavedText', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     const { user } = renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=arquivos' });
     await user.click(await screen.findByRole('button', { name: 'politicas.md' }));
     const editor = await screen.findByDisplayValue('Regra antiga');
@@ -115,7 +101,7 @@ describe('AvancadoPage', () => {
   });
 
   it('showsProjectionReadOnly', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=projecao' });
     expect(await screen.findByText('TEXTO MONTADO')).toBeInTheDocument();
     expect(screen.getByText('TEXTO DO ROTEADOR')).toBeInTheDocument();
@@ -124,9 +110,7 @@ describe('AvancadoPage', () => {
 
   it('rejectsOutOfRangeOrchestration', async () => {
     const corpos: unknown[] = [];
-    responderCom(
-      rotas(construtor, gravadorDe('PUT /api/admin/orquestracao', corpos, orquestracao)),
-    );
+    responderCom(rotas(gravadorDe('PUT /api/admin/orquestracao', corpos, orquestracao)));
     const { user } = renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=orquestracao' });
     const campo = await screen.findByLabelText('Itens por plano');
     await user.clear(campo);
@@ -138,9 +122,7 @@ describe('AvancadoPage', () => {
 
   it('savesValidOrchestration', async () => {
     const corpos: unknown[] = [];
-    responderCom(
-      rotas(construtor, gravadorDe('PUT /api/admin/orquestracao', corpos, orquestracao)),
-    );
+    responderCom(rotas(gravadorDe('PUT /api/admin/orquestracao', corpos, orquestracao)));
     const { user } = renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=orquestracao' });
     const campo = await screen.findByLabelText('Itens por plano');
     await user.clear(campo);
@@ -157,7 +139,7 @@ describe('AvancadoPage', () => {
 
   it('showsEnvironmentOverride', async () => {
     responderCom(
-      rotas(construtor, {
+      rotas({
         'GET /api/admin/orquestracao': () => json({ ...orquestracao, ambiente: 'react' }),
       }),
     );
@@ -166,7 +148,7 @@ describe('AvancadoPage', () => {
   });
 
   it('linksExportOfChosenItem', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=importar' });
     const link = await screen.findByRole('link', { name: 'Exportar zip' });
     expect(link).toHaveAttribute('href', '/api/agentes/exportar?agente=concierge');
@@ -175,7 +157,7 @@ describe('AvancadoPage', () => {
   it('importsZipToChosenPath', async () => {
     const urls: string[] = [];
     responderCom(
-      rotas(construtor, {
+      rotas({
         'POST /api/agentes/importar': (req) => {
           urls.push(req.url);
           return json({ instalado: 'concierge/agentes/nova', arquivos: ['agent.yaml'] });
@@ -201,7 +183,7 @@ describe('AvancadoPage', () => {
 
   it('showsErrorWhenImportFails', async () => {
     responderCom(
-      rotas(construtor, {
+      rotas({
         'POST /api/agentes/importar': () =>
           json({ codigo: 'ZIP_INVALIDO', mensagem: 'Zip corrompido.' }, 400),
       }),
@@ -222,7 +204,7 @@ describe('AvancadoPage', () => {
   it('deletesFileAfterConfirmation', async () => {
     const excluidos: string[] = [];
     responderCom(
-      rotas(construtor, {
+      rotas({
         'DELETE /api/arquivo': (req) => {
           excluidos.push(new URL(req.url).searchParams.get('caminho') ?? '');
           return json({ excluido: 'rules/politicas.md' });
@@ -240,18 +222,8 @@ describe('AvancadoPage', () => {
     await waitFor(() => expect(excluidos).toEqual(['rules/politicas.md']));
   });
 
-  it('gestorWithGrantSeesOrchestrationReadOnlyAndNoImport', async () => {
-    responderCom(rotas(gestorAvancado));
-    const { user } = renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=orquestracao' });
-    expect(await screen.findByLabelText('Itens por plano')).toHaveAttribute('readonly');
-    expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Importar e exportar' }));
-    expect(await screen.findByRole('link', { name: 'Exportar zip' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Instalar em')).not.toBeInTheDocument();
-  });
-
   it('showsEmptyStateWithoutItems', async () => {
-    responderCom(rotas(construtor, { 'GET /api/agentes': () => json({ agentes: [] }) }));
+    responderCom(rotas({ 'GET /api/agentes': () => json({ agentes: [] }) }));
     renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=arquivos' });
     expect(
       await screen.findByText('Ainda não há concierge nem skills para mostrar.'),
@@ -259,14 +231,14 @@ describe('AvancadoPage', () => {
   });
 
   it('renamesProjectionToAssembledPrompt', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=arquivos' });
     expect(await screen.findByRole('tab', { name: 'Prompt montado' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Projeção' })).not.toBeInTheDocument();
   });
 
   it('warnsThatChangesAffectAllCondominios', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=arquivos' });
     expect(
       await screen.findByText('Mudanças aqui afetam todos os condomínios'),
@@ -274,7 +246,7 @@ describe('AvancadoPage', () => {
   });
 
   it('showsLineNumbers', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     const { user } = renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=arquivos' });
     await user.click(await screen.findByRole('button', { name: 'politicas.md' }));
     await screen.findByDisplayValue('Regra antiga');
@@ -285,7 +257,7 @@ describe('AvancadoPage', () => {
     const linhaMuitoLonga = 'x'.repeat(400);
     const conteudo = [linhaMuitoLonga, 'linha 2', 'linha 3', 'linha 4', 'linha 5'].join('\n');
     responderCom(
-      rotas(construtor, {
+      rotas({
         'GET /api/arquivo': () => json({ caminho: 'rules/politicas.md', conteudo }),
       }),
     );
@@ -298,15 +270,5 @@ describe('AvancadoPage', () => {
       )
     ).textContent;
     expect(numerosExibidos).toBe('1\n2\n3\n4\n5');
-  });
-
-  it('gestorWithGrantReadsOnly', async () => {
-    responderCom(rotas(gestorAvancado));
-    const { user } = renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=arquivos' });
-    await user.click(await screen.findByRole('button', { name: 'politicas.md' }));
-    expect(await screen.findByDisplayValue('Regra antiga')).toHaveAttribute('readonly');
-    expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Novo arquivo' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Excluir' })).not.toBeInTheDocument();
   });
 });

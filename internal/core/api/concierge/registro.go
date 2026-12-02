@@ -27,22 +27,6 @@ func (s *servidor) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// registroRequisicao junta o que a requisição descobre no caminho (o usuário, depois de
-// autenticar) para a linha de log que sai no fim dela, e leva o logger do servidor a quem não
-// é método dele (exigir).
-type registroRequisicao struct {
-	usuarioID string
-	logger    *slog.Logger
-}
-
-type chaveRegistro struct{}
-
-func anotarUsuario(ctx context.Context, usuarioID string) {
-	if reg, ok := ctx.Value(chaveRegistro{}).(*registroRequisicao); ok {
-		reg.usuarioID = usuarioID
-	}
-}
-
 // respostaRegistrada guarda o status e a falha que o handler anotou; Unwrap deixa o
 // http.ResponseController achar o Flush (o proxy do MCP responde em SSE).
 type respostaRegistrada struct {
@@ -86,7 +70,7 @@ func (rr *respostaRegistrada) recuperar(p any) {
 }
 
 // anotarFalha guarda err para a linha de ERROR da requisição (uma por falha, com
-// request_id e usuário); fora do registrar (teste de handler solto), loga direto.
+// request_id); fora do registrar (teste de handler solto), loga direto.
 // pular conta os quadros entre quem respondeu o erro e anotarFalha.
 func anotarFalha(ctx context.Context, w http.ResponseWriter, err error, pular int) {
 	f := &falhaDaRequisicao{erro: err.Error(), pilha: falha.Pilha(err), chamador: falha.Chamador(pular + 1)}
@@ -115,7 +99,7 @@ func registradaEm(w http.ResponseWriter) (*respostaRegistrada, bool) {
 }
 
 // registrar dá um request_id a cada requisição (devolvido em X-Request-Id) e escreve uma
-// linha de log no fim, com usuário, operação (o padrão da rota), status e duração. Os
+// linha de log no fim, com operação (o padrão da rota), status e duração. Os
 // arquivos estáticos e as sondas de saúde não geram linha; um /api/ que cai no padrão dos
 // estáticos (rota inexistente) gera. Falha anotada ou pânico sobem a linha para ERROR, com
 // o erro e a pilha: uma linha por falha.
@@ -124,27 +108,24 @@ func (s *servidor) registrar(next http.Handler) http.Handler {
 		inicio := time.Now()
 		requestID := novoRequestID()
 		w.Header().Set("X-Request-Id", requestID)
-		reg := &registroRequisicao{logger: s.logger()}
-		r = r.WithContext(context.WithValue(r.Context(), chaveRegistro{}, reg))
 		rr := &respostaRegistrada{ResponseWriter: w, status: http.StatusOK}
 		defer func() {
 			if p := recover(); p != nil {
 				rr.recuperar(p)
 			}
-			s.escreverLinha(r, rr, reg.usuarioID, requestID, time.Since(inicio))
+			s.escreverLinha(r, rr, requestID, time.Since(inicio))
 		}()
 		next.ServeHTTP(rr, r)
 	})
 }
 
-func (s *servidor) escreverLinha(r *http.Request, rr *respostaRegistrada, usuarioID, requestID string, duracao time.Duration) {
+func (s *servidor) escreverLinha(r *http.Request, rr *respostaRegistrada, requestID string, duracao time.Duration) {
 	semLinha := ehSondaDeSaude(r.Pattern)
 	if semLinha && rr.falha == nil {
 		return
 	}
 	atributos := []slog.Attr{
 		slog.String("request_id", requestID),
-		slog.String("usuario_id", usuarioID),
 		slog.String("metodo", r.Method),
 		slog.String("operacao", operacaoDe(r)),
 		slog.String("caminho", caminhoMascarado(r.URL)),

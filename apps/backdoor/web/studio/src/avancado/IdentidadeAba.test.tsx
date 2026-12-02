@@ -67,7 +67,7 @@ describe('IdentidadeAba', () => {
     const { corpos, rotas } = capturarCorpos('PUT /api/agente/config', { salvo: 'concierge' });
     responderCom({ 'GET /api/agente': () => json(agenteDetalhe('', false)), ...rotas });
 
-    const { user } = renderComProvedores(<IdentidadeAba no={noConcierge} editar={true} />);
+    const { user } = renderComProvedores(<IdentidadeAba no={noConcierge} />);
 
     await user.click(await screen.findByRole('combobox', { name: 'Tipo' }));
     await user.click(within(screen.getByRole('listbox')).getByText('Orquestrador'));
@@ -91,7 +91,7 @@ describe('IdentidadeAba', () => {
       ...textos.rotas,
     });
 
-    const { user } = renderComProvedores(<IdentidadeAba no={noSkill} editar={true} />);
+    const { user } = renderComProvedores(<IdentidadeAba no={noSkill} />);
 
     await user.click(await screen.findByRole('radio', { name: 'Qualquer contato' }));
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
@@ -106,27 +106,10 @@ describe('IdentidadeAba', () => {
   it('hidesVisibilityWithoutFlow', async () => {
     responderCom({ 'GET /api/agente': () => json(agenteDetalhe('', false)) });
 
-    renderComProvedores(<IdentidadeAba no={noConcierge} editar={true} />);
+    renderComProvedores(<IdentidadeAba no={noConcierge} />);
 
     await screen.findByRole('button', { name: 'Salvar' });
     expect(screen.queryByText('Visibilidade')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-  });
-
-  it('readOnlyWithoutEditPermission', async () => {
-    responderCom({
-      'GET /api/agente': () => json(agenteDetalhe('operador', true, 'gemini-2.5-flash')),
-      'GET /api/skills/agendar-mudanca': () => json(textosDaSkill),
-    });
-
-    renderComProvedores(<IdentidadeAba no={noSkill} editar={false} />);
-
-    expect(await screen.findByRole('combobox', { name: 'Tipo' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    expect(screen.getByRole('textbox', { name: 'Modelo' })).toBeDisabled();
-    expect(screen.getByRole('radio', { name: 'Qualquer contato' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument();
   });
 });

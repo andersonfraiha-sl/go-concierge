@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { construtor, estadoFalso, rotasBase } from '@/condominios/estadoFalso';
+import { estadoFalso, rotasBase } from '@/condominios/estadoFalso';
 import { gravador } from '@/condominios/paginaDeTeste';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
@@ -17,7 +17,7 @@ estado.mapeamento.payloads = {
   },
 };
 
-const rotas = () => ({ ...rotasBase(construtor), 'GET /api/admin/estado': () => json(estado) });
+const rotas = () => ({ ...rotasBase(), 'GET /api/admin/estado': () => json(estado) });
 
 async function escolherVilaVerde(user: ReturnType<typeof renderComProvedores>['user']) {
   await user.click(await screen.findByRole('combobox', { name: 'Alvo do conteúdo' }));
@@ -33,7 +33,7 @@ const abrirReserva = async (user: ReturnType<typeof renderComProvedores>['user']
 describe('AjustesTecnicosAba', () => {
   it('marksOwnAndInherited', async () => {
     responderCom(rotas());
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await escolherVilaVerde(user);
 
     const propria = screen.getByRole('button', { name: /Agenda de mudança/ });
@@ -47,7 +47,7 @@ describe('AjustesTecnicosAba', () => {
   it('savesFreePayload', async () => {
     const { corpos, handlers } = gravador('PUT /api/admin/payload');
     responderCom({ ...rotas(), ...handlers });
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await escolherVilaVerde(user);
 
     await user.click(screen.getByRole('button', { name: /Reserva do salão/ }));
@@ -71,7 +71,7 @@ describe('AjustesTecnicosAba', () => {
   it('clearsPayloadForCondominio', async () => {
     const { corpos, handlers } = gravador('PUT /api/admin/payload');
     responderCom({ ...rotas(), ...handlers });
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await escolherVilaVerde(user);
 
     await user.click(screen.getByRole('button', { name: /Agenda de mudança/ }));
@@ -97,7 +97,7 @@ describe('AjustesTecnicosAba', () => {
   it('keepsZipCodeAsTextWhenTypeIsChosen', async () => {
     const { corpos, handlers } = gravador('PUT /api/admin/payload');
     responderCom({ ...rotas(), ...handlers });
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await abrirReserva(user);
     await user.type(screen.getByRole('textbox', { name: 'Chave' }), 'cep');
     await user.type(screen.getByRole('textbox', { name: 'Valor' }), '01310');
@@ -110,7 +110,7 @@ describe('AjustesTecnicosAba', () => {
   it('savesUntouchedArrayAndNullUnchanged', async () => {
     const { corpos, handlers } = gravador('PUT /api/admin/payload');
     responderCom({ ...rotas(), ...handlers });
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await escolherVilaVerde(user);
     await user.click(screen.getByRole('button', { name: /Agenda de mudança/ }));
     await user.click(await screen.findByRole('button', { name: 'Salvar' }));
@@ -128,7 +128,7 @@ describe('AjustesTecnicosAba', () => {
   it('showsFieldErrorsForInvalidJsonAndDuplicateKeys', async () => {
     const { corpos, handlers } = gravador('PUT /api/admin/payload');
     responderCom({ ...rotas(), ...handlers });
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await abrirReserva(user);
     await user.type(screen.getByRole('textbox', { name: 'Chave' }), 'a');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Tipo do valor' }), 'JSON');
@@ -147,7 +147,7 @@ describe('AjustesTecnicosAba', () => {
       ...rotas(),
       'PUT /api/admin/payload': () => json({ mensagem: 'Servidor recusou' }, 500),
     });
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await abrirReserva(user);
     await user.type(screen.getByRole('textbox', { name: 'Chave' }), 'limite');
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
@@ -156,21 +156,10 @@ describe('AjustesTecnicosAba', () => {
     expect(screen.getByRole('textbox', { name: 'Chave' })).toHaveValue('limite');
   });
 
-  it('disablesEditingWhenReadOnly', async () => {
-    responderCom(rotas());
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={false} />);
-    await escolherVilaVerde(user);
-    await user.click(screen.getByRole('button', { name: /Agenda de mudança/ }));
-
-    expect(await screen.findByRole('button', { name: 'Salvar' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Limpar deste condomínio' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Adicionar valor' })).toBeDisabled();
-  });
-
   it('keepsPayloadWhenClearIsCancelled', async () => {
     const { corpos, handlers } = gravador('PUT /api/admin/payload');
     responderCom({ ...rotas(), ...handlers });
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await escolherVilaVerde(user);
     await user.click(screen.getByRole('button', { name: /Agenda de mudança/ }));
     await user.click(await screen.findByRole('button', { name: 'Limpar deste condomínio' }));
@@ -185,7 +174,7 @@ describe('AjustesTecnicosAba', () => {
 
   it('disablesClearWhenNothingIsOwn', async () => {
     responderCom(rotas());
-    const { user } = renderComProvedores(<AjustesTecnicosAba editar={true} />);
+    const { user } = renderComProvedores(<AjustesTecnicosAba />);
     await escolherVilaVerde(user);
     await user.click(screen.getByRole('button', { name: /Reserva do salão/ }));
 

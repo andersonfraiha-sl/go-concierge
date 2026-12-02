@@ -1,12 +1,12 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { responderCom } from '@/test/fetchFalso';
-import { construtor, gestor, rotasBase } from './estadoFalso';
+import { rotasBase } from './estadoFalso';
 import { abrirCondominio } from './paginaDeTeste';
 
 describe('identidade externa no conteúdo', () => {
-  it.each([construtor, gestor])('naoPermiteEditarIdentidadeOuCanalPara $papel', async (eu) => {
-    responderCom(rotasBase(eu));
+  it('naoPermiteEditarIdentidadeOuCanal', async () => {
+    responderCom(rotasBase());
     abrirCondominio();
 
     await screen.findByRole('heading', { name: 'Conteúdo por skill' });

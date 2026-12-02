@@ -19,10 +19,9 @@ import (
 )
 
 type Cliente struct {
-	BaseURL    string
-	Token      string
-	UsuarioDev string
-	HTTP       *http.Client
+	BaseURL string
+	Token   string
+	HTTP    *http.Client
 }
 
 func (c Cliente) Configuracao(ctx context.Context, empresa string, canal uuid.UUID) (execucao.Configuracao, error) {
@@ -33,7 +32,7 @@ func (c Cliente) Configuracao(ctx context.Context, empresa string, canal uuid.UU
 	if err != nil || base.Scheme != "http" && base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 		return execucao.Configuracao{}, errors.New("URL pública do Concierge inválida")
 	}
-	if (c.Token != "" || c.UsuarioDev != "") && base.Host != "localhost:8090" && base.Host != "127.0.0.1:8090" && base.Host != "[::1]:8090" {
+	if c.Token != "" && base.Host != "localhost:8090" && base.Host != "127.0.0.1:8090" && base.Host != "[::1]:8090" {
 		return execucao.Configuracao{}, errors.New("credenciais do CLI restritas ao Concierge local na porta 8090")
 	}
 	base.Path = strings.TrimRight(base.Path, "/") + execucao.RotaConfiguracao
@@ -49,9 +48,6 @@ func (c Cliente) Configuracao(ctx context.Context, empresa string, canal uuid.UU
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	if c.UsuarioDev != "" {
-		req.Header.Set("X-Dev-Usuario", c.UsuarioDev)
 	}
 	httpCliente := c.HTTP
 	if httpCliente == nil {

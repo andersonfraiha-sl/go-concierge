@@ -5,7 +5,6 @@ package copiloto
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	okf "go-concierge/internal/core/catalogo/arquivos"
 )
@@ -51,12 +50,6 @@ type TextosParciais struct {
 	FrasesDeExemplo []string `json:"frasesDeExemplo,omitempty"`
 }
 
-// Quem pede: Administradora "" = Superlógica.
-type Quem struct {
-	Permissoes     []string
-	Administradora string
-}
-
 // Recusa explica, em PT-BR simples, por que a proposta de índice Indice não foi aplicada.
 type Recusa struct {
 	Indice int    `json:"indice"`
@@ -64,21 +57,18 @@ type Recusa struct {
 }
 
 const (
-	motivoForaDaTela    = "Esta tela não faz isso."
-	motivoSemPermissao  = "Você não tem permissão para isso."
-	motivoForaDoEscopo  = "Esse condomínio não está com você."
-	motivoSoSuperlogica = "Só a Superlógica muda isso."
-	motivoIncompleta    = "Proposta incompleta."
-	motivoIndisponivel  = "Esta operação está indisponível."
+	motivoForaDaTela   = "Esta tela não faz isso."
+	motivoForaDoEscopo = "Esse condomínio não está com você."
+	motivoIncompleta   = "Proposta incompleta."
+	motivoIndisponivel = "Esta operação está indisponível."
 )
 
-// alcance diz que regra extra a operação segue além da permissão. O zero é indefinido e recusa.
 type alcance int
 
 const (
 	alcanceIndefinido alcance = iota
-	alcanceCatalogo           // catálogo global: só a Superlógica muda (podeNoCatalogo no front)
-	alcanceCondominio         // mexe num condomínio: precisa estar no escopo de quem pede
+	alcanceCatalogo
+	alcanceCondominio
 )
 
 type campo struct {
@@ -88,13 +78,12 @@ type campo struct {
 
 // regra é tudo que decide se um tipo de operação passa. Tipo sem regra completa é recusado.
 type regra struct {
-	permissao string
-	alcance   alcance
-	campos    []campo
+	alcance alcance
+	campos  []campo
 }
 
 func (r regra) completa() bool {
-	return r.permissao != "" && r.alcance != alcanceIndefinido && len(r.campos) > 0
+	return r.alcance != alcanceIndefinido && len(r.campos) > 0
 }
 
 func texto(get func(Operacao) string) func(Operacao) bool {
@@ -108,27 +97,26 @@ var (
 )
 
 var regras = map[TipoDeOperacao]regra{
-	PreencherTextos: {"skills.editar_textos", alcanceCatalogo, []campo{campoSkill, {"textos", func(op Operacao) bool { return op.Textos != nil }}}},
-	TrocarFluxo:     {"skills.editar_fluxo", alcanceCatalogo, []campo{campoSkill, {"fluxo", func(op Operacao) bool { return op.Fluxo != nil }}}},
-	CriarSkill:      {"skills.criar", alcanceCatalogo, []campo{{"titulo", texto(func(op Operacao) string { return op.Titulo })}}},
-	ExcluirSkill:    {"skills.excluir", alcanceCatalogo, []campo{campoSkill}},
-	Orientar:        {"condominios.habilitar", alcanceCondominio, []campo{campoCondominio, campoTexto}},
-	Ajustar: {"condominios.habilitar", alcanceCondominio, []campo{
+	PreencherTextos: {alcanceCatalogo, []campo{campoSkill, {"textos", func(op Operacao) bool { return op.Textos != nil }}}},
+	TrocarFluxo:     {alcanceCatalogo, []campo{campoSkill, {"fluxo", func(op Operacao) bool { return op.Fluxo != nil }}}},
+	CriarSkill:      {alcanceCatalogo, []campo{{"titulo", texto(func(op Operacao) string { return op.Titulo })}}},
+	ExcluirSkill:    {alcanceCatalogo, []campo{campoSkill}},
+	Orientar:        {alcanceCondominio, []campo{campoCondominio, campoTexto}},
+	Ajustar: {alcanceCondominio, []campo{
 		campoCondominio,
 		{"recurso", texto(func(op Operacao) string { return op.Recurso })},
 		{"campos", func(op Operacao) bool { return len(op.Campos) > 0 }},
 	}},
-	EditarPersona: {"skills.editar_textos", alcanceCatalogo, []campo{{"agente", texto(func(op Operacao) string { return op.Agente })}, campoTexto}},
+	EditarPersona: {alcanceCatalogo, []campo{{"agente", texto(func(op Operacao) string { return op.Agente })}, campoTexto}},
 	// Os arquivos do Avançado valem para todas as administradoras; Conteudo vazio explícito é permitido.
-	EditarArquivo: {"studio.avancado", alcanceCatalogo, []campo{
+	EditarArquivo: {alcanceCatalogo, []campo{
 		{"caminho", texto(func(op Operacao) string { return op.Caminho })},
 		{"conteudo", func(op Operacao) bool { return op.Conteudo != nil }},
 	}},
 }
 
-// PermissaoDe devolve a permissão exigida pelo tipo; "" para tipo desconhecido.
-func PermissaoDe(t TipoDeOperacao) string {
-	return regras[t].permissao
+func TipoConhecido(t TipoDeOperacao) bool {
+	return regras[t].completa()
 }
 
 // ValidarForma confere os campos obrigatórios do tipo.
@@ -154,9 +142,9 @@ func ValidarForma(op Operacao) error {
 
 // Filtrar separa o que a pessoa pode aplicar na tela do que é recusado, com o motivo.
 // condominiosDoEscopo diz se o condomínio é de quem pede.
-func Filtrar(ops []Operacao, ctx Contexto, quem Quem, condominiosDoEscopo func(id string) bool) (aceitas []Operacao, recusas []Recusa) {
+func Filtrar(ops []Operacao, ctx Contexto, condominiosDoEscopo func(id string) bool) (aceitas []Operacao, recusas []Recusa) {
 	for i, op := range ops {
-		if motivo := motivoDaRecusa(op, ctx, quem, condominiosDoEscopo); motivo != "" {
+		if motivo := motivoDaRecusa(op, ctx, condominiosDoEscopo); motivo != "" {
 			recusas = append(recusas, Recusa{Indice: i, Motivo: motivo})
 			continue
 		}
@@ -167,7 +155,7 @@ func Filtrar(ops []Operacao, ctx Contexto, quem Quem, condominiosDoEscopo func(i
 
 // motivoDaRecusa devolve "" quando a operação pode ser aplicada. Forma vem antes do escopo
 // porque o escopo precisa do condomínio preenchido.
-func motivoDaRecusa(op Operacao, ctx Contexto, quem Quem, doEscopo func(string) bool) string {
+func motivoDaRecusa(op Operacao, ctx Contexto, doEscopo func(string) bool) string {
 	if op.Tipo == HabilitarSkill {
 		return motivoIndisponivel
 	}
@@ -177,10 +165,6 @@ func motivoDaRecusa(op Operacao, ctx Contexto, quem Quem, doEscopo func(string) 
 		return motivoForaDaTela
 	case !r.completa():
 		return motivoIncompleta
-	case !slices.Contains(quem.Permissoes, r.permissao):
-		return motivoSemPermissao
-	case r.alcance == alcanceCatalogo && quem.Administradora != "":
-		return motivoSoSuperlogica
 	case ValidarForma(op) != nil:
 		return motivoIncompleta
 	case r.alcance == alcanceCondominio && !condominioPermitido(op.Condominio, ctx, doEscopo):

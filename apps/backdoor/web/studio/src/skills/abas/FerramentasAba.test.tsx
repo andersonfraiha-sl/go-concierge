@@ -1,17 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { FerramentasAba } from './FerramentasAba';
-import {
-  AGENTE,
-  agenteLido,
-  construtor,
-  ferramenta,
-  gestor,
-  recursoDeclarado,
-} from './fixturesDeAbas';
+import { AGENTE, agenteLido, ferramenta, recursoDeclarado } from './fixturesDeAbas';
 
 const catalogo = {
   account: 'superlogica',
@@ -24,8 +16,7 @@ const catalogo = {
   ],
 };
 
-const rotas = (eu: Eu, extras: Parameters<typeof responderCom>[0] = {}) => ({
-  'GET /api/eu': () => json(eu),
+const rotas = (extras: Parameters<typeof responderCom>[0] = {}) => ({
   'GET /api/agente': () =>
     json(
       agenteLido({
@@ -44,7 +35,7 @@ const montar = () =>
 
 describe('FerramentasAba', () => {
   it('flowToolsAreLocked', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     montar();
     expect(await screen.findByText('Usada no fluxo')).toBeInTheDocument();
     expect(screen.queryByLabelText('Usar mudancas.agendar')).not.toBeInTheDocument();
@@ -53,7 +44,7 @@ describe('FerramentasAba', () => {
 
   it('dedupesToolDeclaredBothStandaloneAndInFlow', async () => {
     responderCom(
-      rotas(construtor, {
+      rotas({
         'GET /api/agente': () =>
           json(
             agenteLido({
@@ -75,7 +66,7 @@ describe('FerramentasAba', () => {
   it('togglesDeclaredTool', async () => {
     const corpos: unknown[] = [];
     responderCom(
-      rotas(construtor, {
+      rotas({
         'POST /api/agente/recursos': async (req: Request) => {
           corpos.push(await req.json());
           return json({ ligado: false });
@@ -92,28 +83,12 @@ describe('FerramentasAba', () => {
   });
 
   it('addsOnlyReadTools', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     const { user } = montar();
     await user.click(await screen.findByRole('button', { name: 'Adicionar ferramenta' }));
     const lista = await screen.findByRole('dialog');
     expect(await within(lista).findByText('Listar boletos')).toBeInTheDocument();
     expect(within(lista).queryByText('Agendar mudança')).not.toBeInTheDocument();
     expect(within(lista).queryByText('Consultar unidade')).not.toBeInTheDocument();
-  });
-
-  it('gestorReadsOnly', async () => {
-    responderCom(rotas(gestor));
-    montar();
-    const chave = await screen.findByLabelText('Usar unidades.consultar');
-    expect(chave).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Adicionar ferramenta' })).not.toBeInTheDocument();
-  });
-
-  it('hidesToolDescriptionInSkillFromGestor', async () => {
-    responderCom(rotas(gestor));
-    montar();
-    await screen.findByLabelText('Usar unidades.consultar');
-    expect(screen.queryByText('Descrição de unidades.consultar')).not.toBeInTheDocument();
-    expect(screen.queryByText('Descrição de mudancas.agendar')).not.toBeInTheDocument();
   });
 });

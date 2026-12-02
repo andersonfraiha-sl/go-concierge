@@ -1,5 +1,4 @@
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import { Box, Chip, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import type { ProblemaFluxo } from '@/fluxo/modelo/tipos';
 import { SaveIndicator } from '@/shared/autosave/SaveIndicator';
@@ -8,7 +7,6 @@ import { PESOS, RAIO, TIPOS, TOKENS_DA_SKILL } from '@/theme/tokens';
 import { chaveDoProblema, corDoNivel } from './fluxoDaSkill';
 
 type Props = {
-  editavel: boolean;
   totalDePassos: number;
   /** Todos os problemas do fluxo (do fluxo todo e de cada bloco): decide o selo "Sem problemas". */
   problemas: readonly ProblemaFluxo[];
@@ -23,7 +21,6 @@ const rotuloDePassos = (total: number): string =>
 
 /** Linha acima do canvas: contagem de passos, selo de problemas e o estado do salvamento. */
 export function BarraDoFluxo({
-  editavel,
   totalDePassos,
   problemas,
   doFluxoTodo,
@@ -32,7 +29,6 @@ export function BarraDoFluxo({
 }: Props) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minHeight: 32 }}>
-      {!editavel && <ChipSoLeitura />}
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {rotuloDePassos(totalDePassos)}
       </Typography>
@@ -67,17 +63,6 @@ function SeloDeProblemas({ problemas }: { problemas: readonly ProblemaFluxo[] })
     >
       {semProblemas ? 'Sem problemas' : `${problemas.length} para corrigir`}
     </Box>
-  );
-}
-
-function ChipSoLeitura(): ReactNode {
-  return (
-    <Chip
-      icon={<LockOutlinedIcon fontSize="small" />}
-      label="Só leitura"
-      size="small"
-      sx={{ bgcolor: 'background.subtle', color: 'text.secondary' }}
-    />
   );
 }
 

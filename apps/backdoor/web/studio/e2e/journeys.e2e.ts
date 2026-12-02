@@ -1,9 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { entrarComo } from './devUsuario';
 
 test.describe('menu e navegação', () => {
   test('navigatesEveryMainSection', async ({ page }) => {
-    await entrarComo(page, 'admin-superlogica');
     await page.goto('/studio/');
 
     const rotas: [rotulo: string, pedaco: RegExp][] = [
@@ -25,7 +23,7 @@ test.describe('skill: abrir, editar e salvar regra', () => {
     // Digitar o texto inteiro da política de volta, tecla a tecla, é lento em WebKit (o editor
     // rico reprocessa a cada toque); o timeout padrão de 30s corta no meio.
     test.setTimeout(45_000);
-    await entrarComo(page, 'construtor-superlogica');
+
     await page.goto('/studio/skills');
 
     // O cartão da skill é um CardActionArea (botão), não um link; o nome acessível é "Abrir <título>".
@@ -61,7 +59,6 @@ test.describe('skill: abrir, editar e salvar regra', () => {
 
 test.describe('Avançado: Editar, Cancelar, Salvar', () => {
   test('cancelDiscardsEditsAndSaveKeepsThem', async ({ page }) => {
-    await entrarComo(page, 'admin-superlogica');
     await page.goto('/studio/avancado');
 
     await page.getByRole('button', { name: 'politicas.md' }).first().click();
@@ -78,7 +75,6 @@ test.describe('Avançado: Editar, Cancelar, Salvar', () => {
 
 test.describe('condomínios', () => {
   test('opensSeedCondominiumAndTogglesASkill', async ({ page }) => {
-    await entrarComo(page, 'admin-superlogica');
     await page.goto('/studio/condominios');
 
     await page.getByRole('link', { name: 'Condomínio exemplo' }).click();
@@ -89,25 +85,7 @@ test.describe('condomínios', () => {
 
 test.describe('ferramentas', () => {
   test('listsToolsGroupedBySection', async ({ page }) => {
-    await entrarComo(page, 'admin-superlogica');
     await page.goto('/studio/ferramentas');
     await expect(page.getByRole('heading').first()).toBeVisible();
-  });
-});
-
-test.describe('troca de papel (Ver como)', () => {
-  test('eachRoleSeesADifferentSetOfSections', async ({ page }) => {
-    await entrarComo(page, 'gestor-exemplo');
-    await page.goto('/studio/');
-    await expect(page.getByRole('link', { name: 'Avançado' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Condomínios' })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Conta e Ver como' }).click();
-    // getByLabel('Ver como') também casa com o botão "Conta e Ver como" (nome contém o rótulo);
-    // o combobox é o alvo específico.
-    await page.getByRole('combobox', { name: 'Ver como' }).click();
-    await page.getByRole('option', { name: 'Administradora com Avançado' }).click();
-
-    await expect(page.getByRole('link', { name: 'Avançado' })).toBeVisible();
   });
 });

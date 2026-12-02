@@ -12,7 +12,6 @@ const TEXTOS = {
   excluir: (caminho: string) =>
     `Excluir a regra "${tituloDaRegra(caminho)}"? A skill deixa de segui-la.`,
 };
-
 const CAMINHO_MEMORIA = caminhoDeRegra('memoria-do-morador.md');
 
 /** Regras gerais como cartões fechados: título, resumo e excluir. */
@@ -58,7 +57,7 @@ function CartaoDeRegra({ arquivo, emExclusao, onExcluir }: ItemDaLista): ReactNo
           </Typography>
         )}
       </Box>
-      {onExcluir && <BotaoExcluir nome={titulo} emExclusao={emExclusao} onExcluir={onExcluir} />}
+      <BotaoExcluir nome={titulo} emExclusao={emExclusao} onExcluir={onExcluir} />
     </Paper>
   );
 }

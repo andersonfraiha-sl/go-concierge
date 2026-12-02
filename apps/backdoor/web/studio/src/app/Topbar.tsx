@@ -4,7 +4,6 @@ import { PESOS, RAIO, SHELL, TIPOS, tokens } from '@/theme/tokens';
 import { BotaoDoCopiloto } from './BotaoDoCopiloto';
 import { BuscaGlobal } from './BuscaGlobal';
 import { IconeDeLinha } from './iconesDoShell';
-import { MenuDoUsuario } from './MenuDoUsuario';
 
 const ESTILO_DA_BARRA: SxProps<Theme> = {
   height: tokens.layout.navbarHeight,
@@ -27,7 +26,6 @@ export function Topbar(): ReactNode {
       <Box sx={{ flex: 1 }} />
       <BuscaGlobal />
       <BotaoDoCopiloto variante="barra" />
-      <MenuDoUsuario />
     </Box>
   );
 }

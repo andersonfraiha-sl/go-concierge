@@ -61,7 +61,7 @@ A propagação administrativa usa prova de identidade emitida somente depois da 
 
 Sessões, memória e carteira administrativas já usam HTTP. A API confere o alvo e recarrega as permissões a cada operação. A integração autenticada por chave tem prova com propósito próprio, limitada às operações existentes de memória e leitura de pedidos; ela não representa um usuário nem concede escrita de pedidos.
 
-O CLI conectado consulta `GET /api/runtime/configuracao` pela API pública, sem abrir banco ou receber credencial interna. Como a resposta contém o catálogo técnico completo, o endpoint exige `studio.avancado` no escopo global da Superlógica. O cliente envia credenciais somente ao Concierge local na porta 8090 (`localhost`, `127.0.0.1` ou `::1`) e recusa redirects. `-api-url` ou `CONCIERGE_API_URL` definem a base; `CONCIERGE_TOKEN` e `AUTH_DEV_USUARIO` usam a autenticação pública atual. Destinos remotos autenticados não fazem parte desse contrato local. O modo offline continua usando arquivos e mocks.
+O CLI conectado consulta `GET /api/runtime/configuracao` pela API pública, sem abrir banco ou receber credencial interna. A rota exige a chave de serviço `EXECUCAO_CHAVE` configurada no Concierge, com pelo menos 32 caracteres; sem ela, a rota não é registrada. O CLI envia essa chave em `CONCIERGE_TOKEN` como Bearer. O cliente envia credenciais somente ao Concierge local na porta 8090 (`localhost`, `127.0.0.1` ou `::1`) e recusa redirects. `-api-url` ou `CONCIERGE_API_URL` definem a base. Destinos remotos autenticados não fazem parte desse contrato local. O modo offline continua usando arquivos e mocks.
 
 ## Gravação coordenada do turno
 
@@ -84,8 +84,6 @@ O UUID de operação serve para correlação. Sem registro durável de idempotê
 As operações implementadas de turno e leitura de canais têm prazo de três segundos, inclusive quando o chamador não fornece um prazo. Timeout de escrita continua sendo resultado incerto. A gravação coordenada aceita até 64 MiB; a consulta de canais usa corpo limitado e resposta com tamanho máximo, sem truncar silenciosamente.
 
 O conteúdo publicado é relido por HTTP no escopo do canal a cada turno, com prazo de três segundos. A carga inicial de regras usa HTTP com prazo de cinco segundos; as escritas confirmadas no mesmo processo notificam explicitamente o único índice em memória. A consulta pública do CLI tem prazo de trinta segundos e resposta limitada a 64 MiB.
-
-A política de extração da memória do morador é editada em Regras gerais no Studio e armazenada em `agentes/concierge/rules/memoria-do-morador.md`. O bootstrap inclui o padrão quando ausente, sem sobrescrever edições. Cada turno usa a política de seu retrato do catálogo; ela não integra o prompt de atendimento. A gravação versionada detecta edições concorrentes, e a edição segue as permissões existentes do catálogo.
 
 A ordem de inicialização é: banco e preparação de infraestrutura, API privada de dados, consumidores e aquecimento, API pública pronta. A readiness pública observa a disponibilidade do listener privado.
 

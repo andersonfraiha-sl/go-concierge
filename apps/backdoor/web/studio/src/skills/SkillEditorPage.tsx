@@ -2,7 +2,6 @@ import { Box, CircularProgress } from '@mui/material';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { type Control, Controller, type UseFormSetValue, useForm } from 'react-hook-form';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { usePodeEditar } from '@/acesso/eu';
 import {
   CabecalhoDeDetalhe,
   IconeDaEntidade,
@@ -103,7 +102,6 @@ type EditorProps = {
 function Editor(props: EditorProps): ReactNode {
   const { nome, caminho } = props;
   const { control, sincronia, estado, tentarDeNovo } = useTextosDaSkill(props);
-  const editavel = usePodeEditar('skills.editar_textos');
   const [params, setParams] = useSearchParams();
   const aba = abaDe(params.get('aba'));
   // Na aba de fluxo, a FluxoAba diz o mesmo contexto: os dois nunca brigam.
@@ -113,8 +111,7 @@ function Editor(props: EditorProps): ReactNode {
     <>
       <CabecalhoDaSkill
         nome={nome}
-        somenteLeitura={!editavel}
-        titulo={<TituloDaSkill control={control} editavel={editavel} />}
+        titulo={<TituloDaSkill control={control} />}
         // "Salvo às" vem do cabeçalho; aqui só o que pede atenção (salvando, falha, bloqueio).
         acoes={
           estado.tipo !== 'salvo' && (
@@ -134,22 +131,13 @@ function Editor(props: EditorProps): ReactNode {
           onManterOMeu={sincronia.manterOMeu}
           onUsarONovo={sincronia.usarONovo}
         />
-        <ConteudoDaAba
-          aba={aba}
-          nome={nome}
-          caminho={caminho}
-          control={control}
-          editavel={editavel}
-        />
+        <ConteudoDaAba aba={aba} nome={nome} caminho={caminho} control={control} />
       </Box>
     </>
   );
 }
 
-type PropsDoCabecalhoDaSkill = Pick<
-  PropsDoCabecalho<AbaId>,
-  'titulo' | 'acoes' | 'abas' | 'somenteLeitura'
-> & {
+type PropsDoCabecalhoDaSkill = Pick<PropsDoCabecalho<AbaId>, 'titulo' | 'acoes' | 'abas'> & {
   nome: string;
 };
 
@@ -214,7 +202,7 @@ function useAplicarTextosPendentes(
   }, [textosPendentes, setValue, onTextosPendentesAplicados]);
 }
 
-function TituloDaSkill({ control, editavel }: { control: Control<Textos>; editavel: boolean }) {
+function TituloDaSkill({ control }: { control: Control<Textos> }) {
   return (
     <Controller
       control={control}
@@ -225,7 +213,7 @@ function TituloDaSkill({ control, editavel }: { control: Control<Textos>; editav
           aparencia="herdada"
           rotulo="Nome da skill"
           valor={field.value}
-          editavel={editavel}
+          editavel
           onMudar={field.onChange}
         />
       )}
@@ -238,13 +226,12 @@ type ConteudoProps = {
   nome: string;
   caminho: string;
   control: Control<Textos>;
-  editavel: boolean;
 };
 
-function ConteudoDaAba({ aba, nome, caminho, control, editavel }: ConteudoProps): ReactNode {
+function ConteudoDaAba({ aba, nome, caminho, control }: ConteudoProps): ReactNode {
   switch (aba) {
     case 'quando-usar':
-      return <QuandoUsarAba nome={nome} control={control} editavel={editavel} />;
+      return <QuandoUsarAba nome={nome} control={control} />;
     case 'fluxo':
       return <FluxoAba nome={nome} caminho={caminho} />;
     case 'regras':

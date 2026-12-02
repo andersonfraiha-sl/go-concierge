@@ -26,7 +26,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/camadas"
 	"go-concierge/internal/core/administracao/catalogonexus"
 	administracaollm "go-concierge/internal/core/administracao/llm"
@@ -37,7 +36,6 @@ import (
 	canaiscore "go-concierge/internal/core/clientes/canais"
 	"go-concierge/internal/core/clientes/gruvi"
 	"go-concierge/internal/core/dados"
-	acessopg "go-concierge/internal/core/dados/postgres/acesso"
 	adminpg "go-concierge/internal/core/dados/postgres/admin"
 	auditoriapg "go-concierge/internal/core/dados/postgres/auditoria"
 	canaispg "go-concierge/internal/core/dados/postgres/canais"
@@ -57,6 +55,7 @@ import (
 	"go-concierge/internal/harness/ganchos/fixos"
 	"go-concierge/internal/harness/ganchos/pii"
 	"go-concierge/internal/harness/memoria"
+	"go-concierge/internal/harness/pedidos"
 	"go-concierge/internal/harness/provedores/llm"
 	"go-concierge/internal/harness/provedores/mcp"
 	"go-concierge/internal/harness/provedores/nexus"
@@ -105,24 +104,27 @@ type servidor struct {
 	telefoneMockB2C     string // só com AMBIENTE=dev: todo evento real vira este telefone (vazio = desligado)
 	provedor            string
 	memorias            memoria.Store
+	sessoesAdmin        atende.SessaoStore
+	pedidosAdmin        pedidos.Store
+	memoriasIntegracao  memoria.Store
+	pedidosIntegracao   pedidos.Store
 	admin               admin.Repositorio
-	implantacao         escopo.Implantacao // ADMINISTRADORA_ID: o processo atende só essa (vazia = todas)
+	implantacao         escopo.Implantacao // NEXUS_COMPANY_ID: o processo atende só essa (vazia = todas)
 	banco               banco.Banco
 	regras              dados.RegrasAdministrativas
-	segredoExportacao   []byte                    // GANCHOS_SEGREDO_EXPORTACAO; vazio só em dev, e aí exportar e importar recusam
-	chaveDeIntegracao   []byte                    // INTEGRACAO_CHAVE; vazia: a rota de integração não é registrada
+	segredoExportacao   []byte // GANCHOS_SEGREDO_EXPORTACAO; vazio só em dev, e aí exportar e importar recusam
+	chaveDeIntegracao   []byte // INTEGRACAO_CHAVE; vazia: a rota de integração não é registrada
+	chaveMCPProxy       []byte
+	chaveExecucao       []byte
 	copiloto            administracaollm.Copiloto // nil: sem provedor, o painel mostra "Indisponível"
 	limiteCopiloto      *limiteDoCopiloto
 	turnos              sync.WaitGroup // turnos do webhook em segundo plano; o desligamento espera
 	regrasAquecidas     func() bool    // readyz: o cache de regras dos ganchos já carregou
 	dadosProntos        func() bool
 
-	// acesso: quem é (autenticador) e o que pode (acessos); registro é o log JSON por requisição
-	autenticador Autenticador
-	autoridade   *identidade.Autoridade
-	acessos      carregadorAcesso
-	registro     *slog.Logger
-	authMode     string // AUTH_MODE normalizado: o usuário semeado de dev só vale com "dev"
+	autoridade *identidade.Autoridade
+	registro   *slog.Logger
+	ambiente   string
 }
 
 const (
@@ -155,9 +157,9 @@ func Executar() {
 	env.Carregar(*dotenv)
 	registro := novoRegistro(os.Stderr)
 	slog.SetDefault(registro) // o log.Printf legado passa a sair pelo mesmo handler JSON
-	cfg := normalizarConfig(Config{Ambiente: os.Getenv("AMBIENTE"), AuthMode: os.Getenv("AUTH_MODE"), AtendeSecret: os.Getenv("ATENDE_API_SECRET"),
+	cfg := normalizarConfig(Config{Ambiente: os.Getenv("AMBIENTE"), AtendeSecret: os.Getenv("ATENDE_API_SECRET"),
 		SegredoExportacao: os.Getenv("GANCHOS_SEGREDO_EXPORTACAO"),
-		IntegracaoChave:   strings.TrimSpace(os.Getenv("INTEGRACAO_CHAVE")), AdminInicial: os.Getenv("ACESSO_ADMIN_INICIAL")})
+		IntegracaoChave:   strings.TrimSpace(os.Getenv("INTEGRACAO_CHAVE")), MCPProxyChave: strings.TrimSpace(os.Getenv("MCP_PROXY_CHAVE")), ExecucaoChave: strings.TrimSpace(os.Getenv("EXECUCAO_CHAVE"))})
 	if err := validarConfig(cfg); err != nil {
 		log.Fatal(err)
 	}
@@ -170,10 +172,6 @@ func Executar() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := garantirAdminDev(context.Background(), cfg.Ambiente, cfg.AuthMode, acessopg.NovoPostgres(db.Ent).Atribuir); err != nil {
-		log.Fatal(err)
-	}
-
 	cat, err := abrirCatalogo(*root, db)
 	if err != nil {
 		log.Fatal(err)
@@ -225,13 +223,13 @@ func Executar() {
 	s := &servidor{cat: cat, account: account, nexus: "nenhuma", catalogoNexusStore: catalogoNexusStore, catalogoNexusMCP: catalogoNexusMCP, log: log.Default(), banco: db,
 		prazoDoCatalogo:   prazoCatalogo,
 		implantacao:       escopo.Implantacao{AdministradoraFixa: strings.TrimSpace(os.Getenv("NEXUS_COMPANY_ID"))},
-		autenticador:      novoAutenticador(cfg.AuthMode, os.Getenv("AUTH_DEV_USUARIO")),
-		authMode:          cfg.AuthMode,
-		acessos:           acessopg.NovoPostgres(db.Ent),
+		ambiente:          cfg.Ambiente,
 		registro:          registro,
 		regras:            regras.NovoPostgres(db.Ent),
 		segredoExportacao: []byte(cfg.SegredoExportacao),
 		chaveDeIntegracao: []byte(cfg.IntegracaoChave),
+		chaveMCPProxy:     []byte(cfg.MCPProxyChave),
+		chaveExecucao:     []byte(cfg.ExecucaoChave),
 	}
 	var origens []string
 	if mcpCli != nil {
@@ -274,21 +272,26 @@ func Executar() {
 		log.Fatal(err)
 	}
 	adminPG := adminpg.NovoPostgres(db.Ent)
-	acessosDados := dados.NovosAcessosPrivados(autoridade.Verificador(), s.acessos, s.implantacao).ComContatos(memoriapg.NovoPostgres(db), pedidospg.NovoPostgres(db))
-	servidorDados, gravacaoTurno, _, err := dados.IniciarConfigurado(dados.Config{Turno: dados.NovoGravadorPostgres(db), Canais: canaisPG, Sessoes: sessoesPG, Memorias: dados.NovasMemoriasPostgres(db), Pedidos: dados.NovosPedidosPostgres(db), Auditoria: auditoriaPG, Acessos: acessosDados, Conteudo: camadas.NovoPostgres(db.Ent).Repo(), Regras: s.regras, Manutencao: dados.NovaManutencaoPostgres(db), Configuracao: adminPG, Catalogo: catalogo.NovoPostgres(db.Ent), ContaPadrao: account, RecursosNexus: nexusAoVivo, Administracao: adminPG, Consultas: dados.NovasConsultasPostgres(db, canaisPG)})
+	operacoesAdmin := dados.NovasOperacoesAdministrativas(autoridade.Verificador(), s.implantacao).ComContatos(memoriapg.NovoPostgres(db), pedidospg.NovoPostgres(db))
+	servidorDados, gravacaoTurno, _, err := dados.IniciarConfigurado(dados.Config{Turno: dados.NovoGravadorPostgres(db), Canais: canaisPG, Sessoes: sessoesPG, Memorias: dados.NovasMemoriasPostgres(db), Pedidos: dados.NovosPedidosPostgres(db), Auditoria: auditoriaPG, AdministracaoPrivada: operacoesAdmin, Conteudo: camadas.NovoPostgres(db.Ent).Repo(), Regras: s.regras, Manutencao: dados.NovaManutencaoPostgres(db), Configuracao: adminPG, Catalogo: catalogo.NovoPostgres(db.Ent), ContaPadrao: account, RecursosNexus: nexusAoVivo, Administracao: adminPG, Consultas: dados.NovasConsultasPostgres(db, canaisPG)})
 	if err != nil {
 		log.Fatal(err)
 	}
+	clienteAdmin := servidorDados.ClienteAdministrativo()
+	clienteIntegracao := servidorDados.ClienteIntegracao()
+	s.sessoesAdmin = dados.NovasSessoes(clienteAdmin)
+	s.memorias = dados.NovasMemorias(clienteAdmin)
+	s.memoriasIntegracao = dados.NovasMemorias(clienteIntegracao)
 	s.dadosProntos = servidorDados.Pronto
-	s.regras = dados.NovasRegrasAdministrativas(gravacaoTurno)
+	s.regras = dados.NovasRegrasAdministrativas(clienteAdmin, gravacaoTurno)
 	s.catalogoStudio = &repositorioCatalogo{banco: servidorDados.Catalogo(), recursos: fonteDoRetrato, prepararRecursos: prepararRecursos}
 	s.catalogoNexusStore, err = okf.NewCatalogoNexusStorePostgres(account, servidorDados.Catalogo())
 	if err != nil {
 		log.Fatal(err)
 	}
-	s.autoridade, s.acessos = autoridade, gravacaoTurno
-	s.entradaDados, s.canaisMetadados = dados.NovaEntradaLocal(canaisPG), dados.NovasConsultas(gravacaoTurno)
-	s.consultas = dados.NovasConsultas(gravacaoTurno)
+	s.autoridade = autoridade
+	s.entradaDados, s.canaisMetadados = dados.NovaEntradaLocal(canaisPG), dados.NovasConsultas(clienteAdmin)
+	s.consultas = dados.NovasConsultas(clienteAdmin)
 	s.conteudoExecucao, s.catalogoExecucao = gravacaoTurno, servidorDados.Catalogo()
 	s.outbox.ATENDE = canaiscore.SenderPorCanal{Canais: canaisPG}
 	transferidores.ATENDE = canaiscore.TransferidorPorCanal{Canais: canaisPG}
@@ -323,15 +326,14 @@ func Executar() {
 	if mcpCli != nil {
 		cfgHarness.MCP = mcpCli
 	}
-	// o Studio e o turno dividem o cache: as escritas de um aparecem no outro
-	s.memorias = dados.NovasMemorias(gravacaoTurno)
+	memoriasRuntime := dados.NovasMemorias(gravacaoTurno)
 	s.atende = &atende.Servico{
 		Regras: gravacaoTurno, Conteudo: gravacaoTurno,
 		Canais: gravacaoTurno,
 		Cat:    cat, Agente: env.Ou("ATENDE_AGENTE", "agentes/concierge"), Implantacao: s.implantacao,
 		Config: cfgHarness,
 		Sender: clienteSaida, Transferidor: clienteSaida, Sessoes: atende.NewSessoes(dados.NovasSessoes(gravacaoTurno)), Timeout: 120 * time.Second, Log: s.log,
-		Memorias: s.memorias, Extrator: harness.NovoExtrator(context.Background(), cfgHarness),
+		Memorias: memoriasRuntime, Extrator: harness.NovoExtrator(context.Background(), cfgHarness),
 		GravacaoTurno: gravacaoTurno, Ganchos: conjunto, Auditoria: auditor,
 	}
 	fonteCatalogo := &catalogoruntime.Fonte{Dados: gravacaoTurno}
@@ -350,13 +352,12 @@ func Executar() {
 	// registro de pedidos por contato (PEDIDOS=off desliga: a conversa segue só pelo orquestrador)
 	if strings.ToLower(strings.TrimSpace(os.Getenv("PEDIDOS"))) != "off" {
 		s.atende.Pedidos = dados.NovosPedidos(gravacaoTurno)
+		s.pedidosAdmin = dados.NovosPedidos(clienteAdmin)
+		s.pedidosIntegracao = dados.NovosPedidos(clienteIntegracao)
 		s.atende.ExtratorPedidos = harness.NovoExtratorPedidos(context.Background(), cfgHarness)
 	}
 
-	s.admin = dados.NovaAdministracao(gravacaoTurno)
-	if err := garantirAdminInicial(context.Background(), cfg.AdminInicial, acessopg.NovoPostgres(db.Ent).Atribuir); err != nil {
-		log.Fatal(err)
-	}
+	s.admin = dados.NovaAdministracao(clienteAdmin)
 	s.atende.Mapeamento = gravacaoTurno
 	servidorHarness, clienteHarness, err := atende.IniciarEntradaHTTP(s.atende)
 	if err != nil {
@@ -372,7 +373,9 @@ func Executar() {
 	// para testar de fora (Inspector, curl) pela porta do concierge. O token NÃO é injetado:
 	// o cliente manda o seu Authorization.
 	var proxy http.Handler
-	if mcpCli != nil {
+	if mcpCli != nil && len(s.chaveMCPProxy) == 0 {
+		log.Print("okf-admin: repasse MCP desligado: MCP_PROXY_CHAVE não configurada")
+	} else if mcpCli != nil {
 		p, base, err := proxyMCP(mcpCli)
 		if err != nil {
 			log.Printf("okf-admin: proxy do MCP desligado: %v", err)
@@ -617,9 +620,8 @@ func (s *servidor) rotas(mux *http.ServeMux) {
 		"POST /api/catalogo-nexus/search":  s.buscarCatalogoNexus,
 		"POST /api/catalogo-nexus/detail":  s.detalharCatalogoNexus,
 	} {
-		mux.Handle(padrao, s.protegidaEmAlgum(acesso.SkillsLer, h))
+		mux.HandleFunc(padrao, h)
 	}
-	// fluxo dos agentes: skills.editar_fluxo na Superlógica
 	for padrao, h := range map[string]http.HandlerFunc{
 		"POST /api/agentes":          s.comCatalogo((*servidor).criar),
 		"PUT /api/agente/config":     s.comCatalogo((*servidor).config),
@@ -629,9 +631,8 @@ func (s *servidor) rotas(mux *http.ServeMux) {
 		"PUT /api/arquivo":           s.comCatalogo((*servidor).salvarArquivo),
 		"DELETE /api/arquivo":        s.comCatalogo((*servidor).excluirArquivo),
 	} {
-		mux.Handle(padrao, s.protegida(acesso.SkillsEditarFluxo, alvoSuperlogica, h))
+		mux.HandleFunc(padrao, h)
 	}
-	// recursos do Nexus: ferramentas.editar na Superlógica
 	for padrao, h := range map[string]http.HandlerFunc{
 		"PUT /api/nexus/recurso":             s.comCatalogo((*servidor).salvarRecurso),
 		"DELETE /api/nexus/recurso":          s.comCatalogo((*servidor).removerRecurso),
@@ -639,7 +640,7 @@ func (s *servidor) rotas(mux *http.ServeMux) {
 		"PUT /api/catalogo-nexus/recurso":    s.salvarCatalogoNexus,
 		"DELETE /api/catalogo-nexus/recurso": s.removerCatalogoNexus,
 	} {
-		mux.Handle(padrao, s.protegida(acesso.FerramentasEditar, alvoSuperlogica, h))
+		mux.HandleFunc(padrao, h)
 	}
 }
 

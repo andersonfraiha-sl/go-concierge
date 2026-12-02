@@ -6,19 +6,10 @@ import { lazy, Suspense } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CopilotoProvider } from '@/copiloto/CopilotoProvider';
-import { json, responderCom } from '@/test/fetchFalso';
+import { responderCom } from '@/test/fetchFalso';
 import { criarTema } from '@/theme/theme';
 import { StudioLayout } from '../StudioLayout';
 import { LimiteDeRota } from './LimiteDeErro';
-
-const eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: [],
-  administradoraId: null,
-  dev: false,
-};
 
 let quebrar = true;
 function Quebradica() {
@@ -58,7 +49,7 @@ function renderizar(elemento: React.ReactNode) {
 describe('LimiteDeRota', () => {
   beforeEach(() => {
     quebrar = true;
-    responderCom({ 'GET /api/eu': () => json(eu) });
+    responderCom({});
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
   afterEach(() => vi.restoreAllMocks());

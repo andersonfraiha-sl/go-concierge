@@ -48,7 +48,7 @@ func TestProcessoConciergeUsaDadosHTTPNoBootEEncerra(t *testing.T) {
 	addr := ln.Addr().String()
 	_ = ln.Close()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestProcessoConciergeAuxiliar$")
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "TZ=UTC", "CONCIERGE_TESTE_PROCESSO=1", "CONCIERGE_TESTE_RAIZ=" + raiz, "CONCIERGE_TESTE_ENDERECO=" + addr, "DATABASE_URL=" + b.Pool.Config().ConnString(), "AMBIENTE=dev", "AUTH_MODE=dev", "AUTH_DEV_USUARIO=admin-superlogica", "BOOTSTRAP_DEV_ATENDE=false", "NEXUS_COMPANY_ID=", "MCP_AUTH=none", "MCP_URL=", "NEXUS_BASE_URL=", "DEFAULT_ACCOUNT_ID=cond-001", "LLM_MODE=mock", "PEDIDOS=off"}
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "TZ=UTC", "CONCIERGE_TESTE_PROCESSO=1", "CONCIERGE_TESTE_RAIZ=" + raiz, "CONCIERGE_TESTE_ENDERECO=" + addr, "DATABASE_URL=" + b.Pool.Config().ConnString(), "AMBIENTE=dev", "EXECUCAO_CHAVE=" + chaveDeTeste, "BOOTSTRAP_DEV_ATENDE=false", "NEXUS_COMPANY_ID=", "MCP_AUTH=none", "MCP_URL=", "NEXUS_BASE_URL=", "DEFAULT_ACCOUNT_ID=cond-001", "LLM_MODE=mock", "PEDIDOS=off"}
 	var saida bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &saida, &saida
 	if err := cmd.Start(); err != nil {
@@ -88,12 +88,12 @@ func TestProcessoConciergeUsaDadosHTTPNoBootEEncerra(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(raiz, "var", "catalogo")); !os.IsNotExist(err) {
 		t.Fatalf("boot criou cópia do catálogo: %v", err)
 	}
-	for _, rota := range []string{"/api/eu", "/api/admin/estado?company_id=empresa&condo_id=42", "/api/atende/config", "/api/ganchos/regras", "/api/runtime/configuracao?company_id=empresa&channel_id=" + canal.String()} {
+	for _, rota := range []string{"/api/admin/estado?company_id=empresa&condo_id=42", "/api/atende/config", "/api/ganchos/regras?company_id=empresa", "/api/runtime/configuracao?company_id=empresa&channel_id=" + canal.String()} {
 		req, e := http.NewRequestWithContext(t.Context(), http.MethodGet, base+rota, nil)
 		if e != nil {
 			t.Fatal(e)
 		}
-		req.Header.Set("X-Dev-Usuario", "admin-superlogica")
+		req.Header.Set("Authorization", "Bearer "+chaveDeTeste)
 		res, e := cliente.Do(req)
 		if e != nil {
 			t.Fatal(e)
@@ -109,7 +109,6 @@ func TestProcessoConciergeUsaDadosHTTPNoBootEEncerra(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("X-Dev-Usuario", "admin-superlogica")
 	req.Header.Set("Content-Type", "application/json")
 	res, err := cliente.Do(req)
 	if err != nil {
@@ -160,11 +159,10 @@ func TestProcessoConciergeUsaDadosHTTPNoBootEEncerra(t *testing.T) {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	req, err = http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/api/atende/saidas", nil)
+	req, err = http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/api/atende/saidas?company_id=empresa", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("X-Dev-Usuario", "admin-superlogica")
 	res, err = cliente.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +223,7 @@ func TestProcessoStudioSalvaEReabreDepoisDeReiniciarSemSemente(t *testing.T) {
 	iniciar := func() {
 		t.Helper()
 		processo = exec.Command(os.Args[0], "-test.run=^TestProcessoConciergeAuxiliar$")
-		processo.Env = []string{"PATH=" + os.Getenv("PATH"), "TZ=UTC", "CONCIERGE_TESTE_PROCESSO=1", "CONCIERGE_TESTE_RAIZ=" + raiz, "CONCIERGE_TESTE_ENDERECO=" + addr, "DATABASE_URL=" + b.Pool.Config().ConnString(), "AMBIENTE=dev", "AUTH_MODE=dev", "AUTH_DEV_USUARIO=admin-superlogica", "BOOTSTRAP_DEV_ATENDE=false", "NEXUS_COMPANY_ID=", "MCP_AUTH=none", "MCP_URL=", "NEXUS_BASE_URL=", "DEFAULT_ACCOUNT_ID=cond-001", "LLM_MODE=mock", "PEDIDOS=off"}
+		processo.Env = []string{"PATH=" + os.Getenv("PATH"), "TZ=UTC", "CONCIERGE_TESTE_PROCESSO=1", "CONCIERGE_TESTE_RAIZ=" + raiz, "CONCIERGE_TESTE_ENDERECO=" + addr, "DATABASE_URL=" + b.Pool.Config().ConnString(), "AMBIENTE=dev", "BOOTSTRAP_DEV_ATENDE=false", "NEXUS_COMPANY_ID=", "MCP_AUTH=none", "MCP_URL=", "NEXUS_BASE_URL=", "DEFAULT_ACCOUNT_ID=cond-001", "LLM_MODE=mock", "PEDIDOS=off"}
 		processo.Stdout, processo.Stderr = &saida, &saida
 		if err := processo.Start(); err != nil {
 			t.Fatal(err)
@@ -283,7 +281,6 @@ func TestProcessoStudioSalvaEReabreDepoisDeReiniciarSemSemente(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set("X-Dev-Usuario", "admin-superlogica")
 		res, err := cliente.Do(req)
 		if err != nil {
 			t.Fatal(err)

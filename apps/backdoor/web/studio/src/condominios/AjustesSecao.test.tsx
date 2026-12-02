@@ -1,12 +1,12 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json, responderCom } from '@/test/fetchFalso';
-import { estadoFalso, gestor, rotasBase } from './estadoFalso';
+import { estadoFalso, rotasBase } from './estadoFalso';
 import { abrirCondominio, gravador } from './paginaDeTeste';
 
 describe('AjustesSecao', () => {
   it('showsOnlyToolsOutsideSkills', async () => {
-    responderCom(rotasBase(gestor));
+    responderCom(rotasBase());
     abrirCondominio();
 
     expect(await screen.findByLabelText('Horário da portaria')).toBeInTheDocument();
@@ -20,7 +20,7 @@ describe('AjustesSecao', () => {
       'vila-verde': { 'agenda-mudanca': { antecedencia_dias: 5, turno: 'tarde' } },
     } as never;
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(comPayloadDaSkill),
       ...ajustes.handlers,
     });
@@ -42,7 +42,7 @@ describe('AjustesSecao', () => {
   it('fillsAdjustmentsFromSuggestion', async () => {
     const ajustes = gravador('PUT /api/admin/ajustes');
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       ...ajustes.handlers,
       'POST /api/admin/sugerir-payload': () =>
         json({ payload: { horario: '8h às 20h' }, nota: 'Ajustei o horário.' }),
@@ -73,7 +73,7 @@ describe('AjustesSecao', () => {
       'vila-verde': { 'horario-portaria': { horario: '6h às 23h' } },
     } as never;
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(comValor),
       ...ajustes.handlers,
     });

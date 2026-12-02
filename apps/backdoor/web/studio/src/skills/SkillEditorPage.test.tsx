@@ -1,22 +1,11 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import { LayoutDeDetalhe } from '@/app/detalhe/LayoutDeDetalhe';
 import { estadoFalso } from '@/condominios/estadoFalso';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { SkillEditorPage } from './SkillEditorPage';
-
-const construtor: Eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.editar_textos'],
-  administradoraId: null,
-  dev: false,
-};
-const gestor: Eu = { ...construtor, papel: 'gestor', administradoraId: 'adm-1' };
 
 const lidos = (temFluxo = true) => ({
   caminho: 'skills/agendar-mudanca',
@@ -36,9 +25,8 @@ const montar = (rota = '/skills/agendar-mudanca') =>
   renderComProvedores(<SkillEditorPage />, { rota, caminho: '/skills/:nome' });
 
 /** Rotas do editor; cada PUT dos textos devolve a próxima versão e guarda o corpo recebido. */
-function rotasDoEditor(eu: Eu, corpos: unknown[], textos = lidos()) {
+function rotasDoEditor(corpos: unknown[], textos = lidos()) {
   return {
-    'GET /api/eu': () => json(eu),
     'GET /api/skills': () => json({ assistente: 'concierge', skills: [] }),
     'GET /api/skills/agendar-mudanca': () => json(textos),
     // Sem fluxo gravado ainda nestes testes: a coluna "Informações que a skill pede" some.
@@ -64,7 +52,7 @@ describe('SkillEditorPage', () => {
 
   it('savesSummaryOneSecondAfterTyping', async () => {
     const corpos: unknown[] = [];
-    responderCom(rotasDoEditor(construtor, corpos));
+    responderCom(rotasDoEditor(corpos));
     const { user } = montar();
     const campo = await screen.findByRole('textbox', { name: 'Resumo' });
     await waitFor(() => expect(campo).toBeEnabled());
@@ -89,7 +77,7 @@ describe('SkillEditorPage', () => {
     const corpos: unknown[] = [];
     let lido = lidos();
     responderCom({
-      ...rotasDoEditor(construtor, corpos),
+      ...rotasDoEditor(corpos),
       'GET /api/skills/agendar-mudanca': () => json(lido),
     });
     const { user } = montar();
@@ -134,7 +122,7 @@ describe('SkillEditorPage', () => {
     let soltarLeitura = (_: Response) => {};
     let leituras = 0;
     responderCom({
-      ...rotasDoEditor(construtor, corpos),
+      ...rotasDoEditor(corpos),
       'GET /api/skills/agendar-mudanca': () => {
         leituras += 1;
         if (leituras === 1) return json(lidos());
@@ -159,7 +147,7 @@ describe('SkillEditorPage', () => {
   });
 
   it('limitsSummaryTo90Characters', async () => {
-    responderCom(rotasDoEditor(construtor, []));
+    responderCom(rotasDoEditor([]));
     montar();
     const campo = await screen.findByRole('textbox', { name: 'Resumo' });
     expect(campo).toHaveAttribute('maxLength', '90');
@@ -168,7 +156,7 @@ describe('SkillEditorPage', () => {
 
   it('savesQuandoUsarOneSecondAfterTyping', async () => {
     const corpos: unknown[] = [];
-    responderCom(rotasDoEditor(construtor, corpos));
+    responderCom(rotasDoEditor(corpos));
     const { user } = montar();
     const campo = await screen.findByRole('textbox', { name: 'Como reconhecer o pedido' });
     await waitFor(() => expect(campo).toBeEnabled());
@@ -186,7 +174,7 @@ describe('SkillEditorPage', () => {
 
   it('renamesFromTitle', async () => {
     const corpos: unknown[] = [];
-    responderCom(rotasDoEditor(construtor, corpos));
+    responderCom(rotasDoEditor(corpos));
     // O "Salvo às" mora no cabeçalho de detalhe, que o layout de detalhe desenha.
     const { user } = renderComProvedores(<SkillEditorPage />, {
       rota: '/skills/agendar-mudanca',
@@ -207,7 +195,7 @@ describe('SkillEditorPage', () => {
 
   it('addsKeywordAndExamplePhrase', async () => {
     const corpos: unknown[] = [];
-    responderCom(rotasDoEditor(construtor, corpos));
+    responderCom(rotasDoEditor(corpos));
     const { user } = montar();
     await user.type(
       await screen.findByRole('textbox', { name: 'Nova palavra-chave' }),
@@ -234,7 +222,7 @@ describe('SkillEditorPage', () => {
   it('dropsBlankPhrasesAndKeywordsBeforeSaving', async () => {
     const corpos: unknown[] = [];
     responderCom(
-      rotasDoEditor(construtor, corpos, {
+      rotasDoEditor(corpos, {
         ...lidos(),
         textos: { ...lidos().textos, frasesDeExemplo: ['Quero agendar uma mudança', '  '] },
       }),
@@ -250,37 +238,17 @@ describe('SkillEditorPage', () => {
     ]);
   });
 
-  it('showsNoKeywordsMessageWhenReadOnly', async () => {
-    responderCom(
-      rotasDoEditor(gestor, [], { ...lidos(), textos: { ...lidos().textos, palavrasChave: [] } }),
-    );
-    montar();
-    expect(await screen.findByText('Nenhuma palavra-chave.')).toBeInTheDocument();
-  });
-
   it('showsExamplesWithoutFlow', async () => {
-    responderCom(rotasDoEditor(construtor, [], lidos(false)));
+    responderCom(rotasDoEditor([], lidos(false)));
     montar();
     await screen.findByRole('textbox', { name: 'Como reconhecer o pedido' });
     expect(screen.getByText('Palavras-chave')).toBeInTheDocument();
     expect(screen.getByText('Frases de exemplo')).toBeInTheDocument();
   });
 
-  it('gestorReadsOnly', async () => {
-    responderCom(rotasDoEditor(gestor, []));
-    montar();
-    const campo = await screen.findByRole('textbox', { name: 'Como reconhecer o pedido' });
-    expect(campo).toBeDisabled();
-    expect(screen.getByText('“Quero agendar uma mudança”')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('textbox', { name: 'Nova frase de exemplo' }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Editar Nome da skill' })).not.toBeInTheDocument();
-  });
-
   it('opensTabFromQuery', async () => {
     responderCom({
-      ...rotasDoEditor(construtor, []),
+      ...rotasDoEditor([]),
       'GET /api/agente': () =>
         json({
           agente: {

@@ -183,7 +183,7 @@ func (s *servidor) ganchosImportar(w http.ResponseWriter, r *http.Request) {
 		s.responderGanchos(w, r, "importar regras", err)
 		return
 	}
-	salvas, err := s.gravarImportadas(r.Context(), importadas, usuarioDe(r))
+	salvas, err := s.gravarImportadas(r.Context(), importadas, "")
 	if err != nil {
 		s.responderGanchos(w, r, "importar regras", err)
 		return

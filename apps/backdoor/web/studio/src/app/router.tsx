@@ -2,11 +2,7 @@ import { lazy, type ReactNode, Suspense } from 'react';
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from 'react-router';
 import { CopilotoProvider } from '@/copiloto/CopilotoProvider';
 import { LayoutDeDetalhe } from './detalhe/LayoutDeDetalhe';
-// Nome do arquivo difere de rotaInicial.ts por mais que o caso da letra:
-// Windows/macOS têm sistema de arquivos insensível a maiúsculas e os dois
-// nomes colidiriam, fazendo o TypeScript resolver o import errado.
 import { ErroDaRaiz, LimiteDeRota } from './erro/LimiteDeErro';
-import { RotaInicial } from './RotaInicialRedirect';
 import { StudioLayout } from './StudioLayout';
 
 // Uma tela por chunk: quem abre o Studio baixa só a tela que está vendo.
@@ -28,20 +24,20 @@ const CondominiosPage = lazy(() =>
 const CondominioPage = lazy(() =>
   import('@/condominios/CondominioPage').then((m) => ({ default: m.CondominioPage })),
 );
-const GuardaAvancado = lazy(() =>
-  import('@/acesso/GuardaAvancado').then((m) => ({ default: m.GuardaAvancado })),
+const AvancadoPage = lazy(() =>
+  import('@/avancado/AvancadoPage').then((m) => ({ default: m.AvancadoPage })),
 );
 
 const tela = (pagina: ReactNode): ReactNode => <Suspense>{pagina}</Suspense>;
 
 const ROTAS_DE_LISTA: RouteObject[] = [
-  { index: true, element: <RotaInicial /> },
+  { index: true, element: <Navigate to="/skills" replace /> },
   { path: 'skills', element: tela(<SkillsPage />) },
   { path: 'concierge', element: tela(<ConciergePage />) },
   { path: 'ferramentas', element: tela(<FerramentasPage />) },
   { path: 'condominios', element: tela(<CondominiosPage />) },
   { path: 'administradoras', element: <Navigate to="/condominios" replace /> },
-  { path: 'avancado', element: tela(<GuardaAvancado />) },
+  { path: 'avancado', element: tela(<AvancadoPage />) },
 ];
 
 // Detalhe: cabeçalho próprio no lugar da barra global. A aba aberta fica em ?aba=

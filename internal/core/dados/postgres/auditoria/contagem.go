@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go-concierge/internal/core/banco/ent"
 	"go-concierge/internal/core/banco/ent/ganchosauditoria"
+	"go-concierge/internal/escopo"
 	"time"
 )
 
@@ -13,7 +14,10 @@ const timeoutContagem = 3 * time.Second
 
 // DisparosPorRegra conta, numa consulta só, as decisões de cada regra de ids desde a data.
 // Falha da regra não é disparo. Regra sem disparo fica fora do mapa.
-func DisparosPorRegra(ctx context.Context, cli *ent.Client, desde time.Time, ids []string) (map[string]int, error) {
+func DisparosPorRegra(ctx context.Context, cli *ent.Client, empresa string, desde time.Time, ids []string) (map[string]int, error) {
+	if !escopo.EmpresaValida(empresa) {
+		return nil, fmt.Errorf("empresa de auditoria inválida")
+	}
 	if len(ids) == 0 {
 		return map[string]int{}, nil
 	}
@@ -25,6 +29,7 @@ func DisparosPorRegra(ctx context.Context, cli *ent.Client, desde time.Time, ids
 	}
 	err := cli.GanchosAuditoria.Query().
 		Where(
+			ganchosauditoria.AdministradoraIDEQ(empresa),
 			ganchosauditoria.RegraIDIn(ids...),
 			ganchosauditoria.CriadoEmGTE(desde),
 			ganchosauditoria.DecisaoNEQ(valorNoBanco(decisaoFalhou, decisoesDoBanco)),

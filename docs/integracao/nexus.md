@@ -60,7 +60,7 @@ Authorization: Bearer <INTEGRACAO_CHAVE>
 | `casos_de_uso` | lista plana das skills que o morador alcança: nome, título, descrição, se grava, recursos que usa |
 | `recursos` | ferramentas e conteúdos do condomínio: nome, tipo, se grava, parâmetros, saída, amostra |
 | `mapeamento` | administradoras, condomínios (com `account`, `company_id`, `tenant`), habilitações por condomínio, orientações e payloads |
-| `papeis` | os 4 papéis, de quem herdam e as permissões de cada um |
+| `papeis` | lista vazia mantida por compatibilidade; a autorização humana foi removida |
 | `ganchos` | `fixos` por evento e as `regras` declarativas |
 
 Arquivo em `arquivos`:
