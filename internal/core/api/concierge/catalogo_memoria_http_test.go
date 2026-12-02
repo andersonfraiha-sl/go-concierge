@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/regras"
 	"go-concierge/internal/core/banco/bancotest"
 	"go-concierge/internal/core/catalogo"
@@ -34,6 +35,7 @@ import (
 	admin "go-concierge/internal/harness/configuracao"
 	"go-concierge/internal/harness/pedidos"
 	"go-concierge/internal/testutil/semente"
+	sementeMemoria "go-concierge/seeds/catalogo"
 )
 
 func ambienteCatalogoPostgres(t *testing.T) (ambienteRotas, *catalogo.Postgres) {
@@ -51,10 +53,40 @@ func ambienteCatalogoPostgres(t *testing.T) (ambienteRotas, *catalogo.Postgres) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &servidor{cat: cat, catalogoStudio: &repositorioCatalogo{banco: pg, recursos: fonte, prepararRecursos: func(c *okf.Catalogo) func() func() []okf.Recurso {
+	s := &servidor{acessos: acessosFake{atribuicoes: usuariosTeste(), mapeamento: repo, concessoes: map[string][]acesso.Concessao{}}, autenticador: autenticadorDev{}, authMode: authModeDev, cat: cat, catalogoStudio: &repositorioCatalogo{banco: pg, recursos: fonte, prepararRecursos: func(c *okf.Catalogo) func() func() []okf.Recurso {
 		return prepararRecursosDoRetrato(c, "cond-001", nil, nil)
-	}}, account: "cond-001", nexus: "instantâneo", catalogoNexusStore: store, banco: b, regras: regras.NovoPostgres(b.Ent), admin: repo, atende: &atende.Servico{Agente: relConcierge}, log: log.New(io.Discard, "", 0), registro: slog.New(slog.NewJSONHandler(io.Discard, nil)), autenticador: autenticadorDev{}, authMode: authModeDev, acessos: acessosFake{atribuicoes: usuariosTeste(), mapeamento: repo}, chaveDeIntegracao: []byte(chaveDeTeste)}
+	}}, account: "cond-001", nexus: "instantâneo", catalogoNexusStore: store, banco: b, regras: regras.NovoPostgres(b.Ent), admin: repo, atende: &atende.Servico{Agente: relConcierge}, log: log.New(io.Discard, "", 0), registro: slog.New(slog.NewJSONHandler(io.Discard, nil)), chaveDeIntegracao: []byte(chaveDeTeste)}
 	return ambienteRotas{s: s, repo: repo, handler: s.rotear(nil)}, pg
+}
+
+func TestPoliticaMemoriaVersionadaProtegeEdicaoConcorrente(t *testing.T) {
+	amb, _ := ambienteCatalogoPostgres(t)
+	rota := "/api/arquivo?agente=" + relConcierge + "&caminho=" + sementeMemoria.CaminhoPoliticaMemoria
+	res := requisicaoCatalogo(amb, http.MethodGet, rota, nil)
+	var lido struct {
+		Conteudo string `json:"conteudo"`
+		Versao   string `json:"versao"`
+	}
+	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &lido) != nil || lido.Versao == "" {
+		t.Fatalf("leitura: %d %s", res.Code, res.Body.String())
+	}
+	gravar := func(texto, versao string) *httptest.ResponseRecorder {
+		corpo, err := json.Marshal(map[string]string{"agente": relConcierge, "caminho": sementeMemoria.CaminhoPoliticaMemoria, "conteudo": texto, "versao": versao})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return requisicaoCatalogo(amb, http.MethodPut, "/api/arquivo", corpo)
+	}
+	if res := gravar("política nova", lido.Versao); res.Code != http.StatusOK {
+		t.Fatalf("gravação: %d %s", res.Code, res.Body.String())
+	}
+	if res := gravar("política obsoleta", lido.Versao); res.Code != http.StatusConflict {
+		t.Fatalf("conflito: %d %s", res.Code, res.Body.String())
+	}
+	res = requisicaoCatalogo(amb, http.MethodGet, rota, nil)
+	if !strings.Contains(res.Body.String(), "política nova") {
+		t.Fatalf("edição perdida: %s", res.Body.String())
+	}
 }
 
 func TestStudioZipEPersistenciaDosRecursosNexus(t *testing.T) {

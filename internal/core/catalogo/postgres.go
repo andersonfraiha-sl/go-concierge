@@ -17,6 +17,7 @@ import (
 	"go-concierge/internal/core/banco/ent/predicate"
 	"go-concierge/internal/falha"
 	"go-concierge/internal/harness/persistencia"
+	semente "go-concierge/seeds/catalogo"
 )
 
 const (
@@ -156,6 +157,20 @@ func (p *Postgres) InserirCatalogoNexusSeAusente(ctx context.Context, arquivo Ar
 		arquivo.Caminho, arquivo.Conteudo, SHA256(arquivo.Conteudo), time.Now().UTC())
 	if err != nil {
 		return errors.Join(persistencia.ErrGravacaoIncerta, fmt.Errorf("importar catálogo Nexus: %w", err))
+	}
+	return nil
+}
+
+func (p *Postgres) InserirPoliticaMemoriaSeAusente(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, timeoutCatalogo)
+	defer cancel()
+	conteudo := []byte(semente.PoliticaMemoriaPadrao)
+	_, err := p.cli.ExecContext(ctx, `INSERT INTO catalog_files(path,content,sha256,updated_at)
+		SELECT $1,$2,$3,$4 WHERE EXISTS (SELECT 1 FROM catalog_files WHERE path = $5)
+		ON CONFLICT(path) DO NOTHING`, semente.AgenteConcierge+"/"+semente.CaminhoPoliticaMemoria,
+		conteudo, SHA256(conteudo), time.Now().UTC(), semente.AgenteConcierge+"/agent.yaml")
+	if err != nil {
+		return errors.Join(persistencia.ErrGravacaoIncerta, fmt.Errorf("inserir política de memória: %w", err))
 	}
 	return nil
 }

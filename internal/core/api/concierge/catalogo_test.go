@@ -16,6 +16,7 @@ import (
 	"go-concierge/internal/core/banco/bancotest"
 	"go-concierge/internal/core/catalogo"
 	okf "go-concierge/internal/core/catalogo/arquivos"
+	sementeMemoria "go-concierge/seeds/catalogo"
 )
 
 const (
@@ -31,6 +32,34 @@ func gravarArquivo(t *testing.T, raiz, rel, conteudo string) {
 	}
 	if err := os.WriteFile(p, []byte(conteudo), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBootAdicionaPoliticaMemoriaAoBancoExistenteSemSobrescrever(t *testing.T) {
+	b := bancotest.Novo(t)
+	pg := catalogo.NovoPostgres(b.Ent)
+	if _, err := pg.Substituir(t.Context(), []catalogo.Arquivo{{Caminho: relConcierge + "/agent.yaml", Conteudo: []byte("nome: concierge\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	ausente := filepath.Join(t.TempDir(), "semente-ausente")
+	cat, err := abrirCatalogo(ausente, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	politica, err := cat.LerArquivo(relConcierge, sementeMemoria.CaminhoPoliticaMemoria)
+	if err != nil || string(politica) != sementeMemoria.PoliticaMemoriaPadrao {
+		t.Fatalf("política padrão: %q, %v", politica, err)
+	}
+	if _, err := pg.Substituir(t.Context(), []catalogo.Arquivo{{Caminho: relConcierge + "/" + sementeMemoria.CaminhoPoliticaMemoria, Conteudo: []byte("editada")}}); err != nil {
+		t.Fatal(err)
+	}
+	cat, err = abrirCatalogo(ausente, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	politica, err = cat.LerArquivo(relConcierge, sementeMemoria.CaminhoPoliticaMemoria)
+	if err != nil || string(politica) != "editada" {
+		t.Fatalf("política editada: %q, %v", politica, err)
 	}
 }
 

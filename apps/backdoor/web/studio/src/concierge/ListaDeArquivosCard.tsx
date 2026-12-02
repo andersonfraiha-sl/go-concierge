@@ -31,6 +31,8 @@ type PropsDaLista = {
   /** regrasDe ou documentosDe. */
   arquivosDe: typeof regrasDe;
   item: (props: ItemDaLista) => ReactNode;
+  ocultar?: (arquivo: Arquivo) => boolean;
+  children?: ReactNode;
 };
 
 /** Cartão do Concierge com arquivos fechados (regras ou documentos): criar, listar e excluir. */
@@ -38,6 +40,7 @@ export function ListaDeArquivosCard(props: PropsDaLista): ReactNode {
   const agente = useAgente(props.assistente);
   const editavel = usePodeEditar('skills.editar_textos');
   const arquivos = agente.data ? props.arquivosDe(agente.data.agente) : [];
+  const visiveis = arquivos.filter((arquivo) => !props.ocultar?.(arquivo));
   const gestao = useGestaoDeArquivos(props.assistente, props.tipo, arquivos);
   const [criando, setCriando] = useState(false);
   const [excluindo, setExcluindo] = useState<string | null>(null);
@@ -51,9 +54,10 @@ export function ListaDeArquivosCard(props: PropsDaLista): ReactNode {
       {agente.isError && (
         <ErroComRetry mensagem={props.textos.erro} onTentarDeNovo={() => void agente.refetch()} />
       )}
-      {agente.isSuccess && arquivos.length === 0 && <EmptyState frase={props.textos.vazio} />}
+      {props.children}
+      {agente.isSuccess && visiveis.length === 0 && <EmptyState frase={props.textos.vazio} />}
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {arquivos.map((arquivo) => (
+        {visiveis.map((arquivo) => (
           <Box key={arquivo.caminho}>
             {props.item({
               arquivo,

@@ -9,6 +9,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 
 	"go-concierge/internal/harness/memoria"
+	semente "go-concierge/seeds/catalogo"
 )
 
 // Memória relacional no harness: o Contexto da Config leva os fatos conhecidos do
@@ -42,23 +43,18 @@ func NovoExtrator(ctx context.Context, cfg Config) memoria.Extrator {
 	return &ExtratorLLM{gerar: gerar}
 }
 
-const promptExtrator = `Você mantém a memória do concierge de um condomínio sobre um morador. Dada uma troca
-(mensagem do morador e resposta do concierge), extraia só FATOS DURÁVEIS que o próprio
-morador afirmou sobre si: quantas unidades tem e quais, como prefere ser chamado, pets,
-veículos, pessoas da casa, horários e preferências estáveis, restrições. NÃO extraia:
-pedidos pontuais, perguntas, o assunto da conversa, nada dito pelo concierge, nada incerto.
-Chaves estáveis em snake_case (unidades, nome_preferido, pets, veiculo, horario_preferido,
-familia, restricoes...). Se já existe um fato com a mesma chave e o morador o corrigiu, repita
-a chave com o texto novo. Responda SÓ com JSON: {"fatos":[{"chave":"...","texto":"...","confianca":0.0}]}
-ou {"fatos":[]} quando não houver nada durável.`
-
 func (e *ExtratorLLM) Extrair(ctx context.Context, mensagem, resposta string, atual memoria.Memoria) ([]memoria.Fato, error) {
 	var b strings.Builder
 	if t := atual.Texto(); t != "" {
 		b.WriteString("Memória atual:\n" + t + "\n\n")
 	}
 	b.WriteString("Mensagem do morador:\n" + mensagem + "\n\nResposta do concierge:\n" + resposta)
-	m, err := e.gerar(ctx, []*schema.Message{schema.SystemMessage(promptExtrator), schema.UserMessage(b.String())})
+	politica, ok := memoria.Politica(ctx)
+	if !ok {
+		politica = semente.PoliticaMemoriaPadrao
+	}
+	const formato = `Responda só com JSON: {"fatos":[{"chave":"...","texto":"...","confianca":0.0}]} ou {"fatos":[]} quando não houver nada durável.`
+	m, err := e.gerar(ctx, []*schema.Message{schema.SystemMessage(strings.TrimSpace(politica) + "\n\n" + formato), schema.UserMessage(b.String())})
 	if err != nil {
 		return nil, fmt.Errorf("extrair fatos: %w", err)
 	}

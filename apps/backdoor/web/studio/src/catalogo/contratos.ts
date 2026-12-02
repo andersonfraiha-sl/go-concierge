@@ -110,7 +110,11 @@ export const AgenteSchema = z.object({
   recursos: listaDoGo(RecursoDeclaradoSchema),
 });
 
-const ConteudoSchema = z.object({ caminho: z.string(), conteudo: z.string() });
+const ConteudoSchema = z.object({
+  caminho: z.string(),
+  conteudo: z.string(),
+  versao: z.string().optional(),
+});
 
 const consulta = (parametros: Record<string, string>): string =>
   new URLSearchParams(parametros).toString();
@@ -146,6 +150,21 @@ export async function salvarArquivo(c: {
   conteudo: string;
 }): Promise<void> {
   await apiEnviar('PUT', '/api/arquivo', c, z.object({ salvo: z.string() }));
+}
+
+export async function salvarArquivoVersionado(c: {
+  agente: string;
+  caminho: string;
+  conteudo: string;
+  versao: string;
+}): Promise<string> {
+  const resposta = await apiEnviar(
+    'PUT',
+    '/api/arquivo',
+    c,
+    z.object({ salvo: z.string(), versao: z.string() }),
+  );
+  return resposta.versao;
 }
 
 export async function excluirArquivo(agente: string, caminho: string): Promise<void> {

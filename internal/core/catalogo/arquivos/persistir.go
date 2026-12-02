@@ -108,6 +108,23 @@ func (c *Catalogo) SalvarArquivo(agenteRel, rel string, conteudo []byte) error {
 	return c.Escrever(func() error { return c.salvarArquivo(agenteRel, rel, conteudo) })
 }
 
+func (c *Catalogo) SalvarArquivoVersionado(agenteRel, rel string, conteudo []byte, versao string) (string, error) {
+	err := c.Escrever(func() error {
+		atual, err := c.LerArquivo(agenteRel, rel)
+		if err != nil {
+			return err
+		}
+		if Versao(string(atual)) != versao {
+			return ErrVersaoDesatualizada
+		}
+		return c.salvarArquivo(agenteRel, rel, conteudo)
+	})
+	if err != nil {
+		return "", err
+	}
+	return Versao(string(conteudo)), nil
+}
+
 // ExcluirArquivo remove um arquivo (nunca o agent.yaml).
 func (c *Catalogo) ExcluirArquivo(agenteRel, rel string) error {
 	c.mu.Lock()

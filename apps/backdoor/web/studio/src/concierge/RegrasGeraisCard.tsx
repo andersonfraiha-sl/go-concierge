@@ -1,8 +1,10 @@
 import { Box, Paper, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
+import { caminhoDeRegra } from '@/catalogo/contratos';
 import { regrasDe, tituloDaRegra } from '@/skills/abas/arquivosDaSkill';
 import { PESOS } from '@/theme/tokens';
 import { BotaoExcluir, type ItemDaLista, ListaDeArquivosCard } from './ListaDeArquivosCard';
+import { MemoriaDoMorador } from './MemoriaDoMorador';
 
 const TEXTOS = {
   erro: 'Não foi possível carregar as regras.',
@@ -10,6 +12,8 @@ const TEXTOS = {
   excluir: (caminho: string) =>
     `Excluir a regra "${tituloDaRegra(caminho)}"? A skill deixa de segui-la.`,
 };
+
+const CAMINHO_MEMORIA = caminhoDeRegra('memoria-do-morador.md');
 
 /** Regras gerais como cartões fechados: título, resumo e excluir. */
 export function RegrasGeraisCard({ assistente }: { assistente: string }): ReactNode {
@@ -22,8 +26,11 @@ export function RegrasGeraisCard({ assistente }: { assistente: string }): ReactN
       rotuloDoNovo="Nova regra"
       textos={TEXTOS}
       arquivosDe={regrasDe}
+      ocultar={(arquivo) => arquivo.caminho === CAMINHO_MEMORIA}
       item={(props) => <CartaoDeRegra {...props} />}
-    />
+    >
+      <MemoriaDoMorador agente={assistente} caminho={CAMINHO_MEMORIA} />
+    </ListaDeArquivosCard>
   );
 }
 
