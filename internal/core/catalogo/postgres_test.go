@@ -9,12 +9,41 @@ import (
 
 	"go-concierge/internal/core/banco/bancotest"
 	entcatalogo "go-concierge/internal/core/banco/ent/catalogoarquivo"
+	semente "go-concierge/seeds/catalogo"
 )
 
 func TestMain(m *testing.M) {
 	codigo := m.Run()
 	bancotest.Encerrar()
 	os.Exit(codigo)
+}
+
+func TestInserirPoliticaMemoriaPreservaEdicoes(t *testing.T) {
+	p := novoStore(t)
+	if err := p.InserirPoliticaMemoriaSeAusente(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if vazio, _ := p.Vazio(t.Context()); !vazio {
+		t.Fatal("criou agente inexistente")
+	}
+	substituir(t, p, Arquivo{semente.AgenteConcierge + "/agent.yaml", []byte("nome: concierge\n")})
+	if err := p.InserirPoliticaMemoriaSeAusente(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	caminho := semente.AgenteConcierge + "/" + semente.CaminhoPoliticaMemoria
+	arquivo, err := p.cli.CatalogoArquivo.Get(t.Context(), caminho)
+	if err != nil || string(arquivo.Conteudo) != semente.PoliticaMemoriaPadrao {
+		t.Fatalf("padrão = %+v, %v", arquivo, err)
+	}
+	substituir(t, p, Arquivo{caminho, []byte("editada")})
+	antes := atualizadoEm(t, p, caminho)
+	if err := p.InserirPoliticaMemoriaSeAusente(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	arquivo, err = p.cli.CatalogoArquivo.Get(t.Context(), caminho)
+	if err != nil || string(arquivo.Conteudo) != "editada" || !arquivo.AtualizadoEm.Equal(antes) {
+		t.Fatalf("edição perdida: %+v, %v", arquivo, err)
+	}
 }
 
 func novoStore(t *testing.T) *Postgres {

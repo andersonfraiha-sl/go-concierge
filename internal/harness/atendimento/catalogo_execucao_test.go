@@ -11,11 +11,61 @@ import (
 	okf "go-concierge/internal/core/catalogo/arquivos"
 	"go-concierge/internal/harness/catalogo"
 	"go-concierge/internal/harness/conteudo"
+	"go-concierge/internal/harness/memoria"
+	semente "go-concierge/seeds/catalogo"
 )
 
 type catalogoDadosTeste struct {
 	retrato catalogo.Retrato
 	empresa string
+}
+
+type extratorPoliticaTeste struct {
+	iniciado  chan struct{}
+	liberar   chan struct{}
+	politicas chan string
+}
+
+func (e *extratorPoliticaTeste) Extrair(ctx context.Context, mensagem, _ string, _ memoria.Memoria) ([]memoria.Fato, error) {
+	if mensagem == "primeira mensagem" {
+		close(e.iniciado)
+		<-e.liberar
+	}
+	p, _ := memoria.Politica(ctx)
+	e.politicas <- p
+	return nil, nil
+}
+
+func TestMemoriaUsaRetratoDoTurnoEmSessaoExistente(t *testing.T) {
+	svc, _, _ := servicoComPedidos(t)
+	arquivos, err := corecatalogo.LerDisco(svc.Cat.(*okf.Catalogo).Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retrato := catalogo.Retrato{Agente: semente.AgenteConcierge, Conta: "cond-001", Arquivos: map[string][]byte{}}
+	for _, a := range arquivos {
+		retrato.Arquivos[a.Caminho] = a.Conteudo
+	}
+	caminho := semente.AgenteConcierge + "/" + semente.CaminhoPoliticaMemoria
+	retrato.Arquivos[caminho] = []byte("política anterior")
+	dados := &catalogoDadosTeste{retrato: retrato}
+	svc.Catalogos = &catalogo.Fonte{Dados: dados}
+	svc.Memorias = memoria.NovoFake()
+	ex := &extratorPoliticaTeste{iniciado: make(chan struct{}), liberar: make(chan struct{}), politicas: make(chan string, 2)}
+	svc.Extrator = ex
+	primeira := falar(t, svc, "memoria-1", "primeira mensagem")
+	<-ex.iniciado
+	dados.retrato.Arquivos[caminho] = []byte("política nova")
+	segunda := falar(t, svc, "memoria-2", "segunda mensagem")
+	if primeira.ID != segunda.ID {
+		t.Fatal("a sessão deveria continuar")
+	}
+	close(ex.liberar)
+	svc.Aguardar()
+	vistas := map[string]bool{<-ex.politicas: true, <-ex.politicas: true}
+	if !vistas["política anterior"] || !vistas["política nova"] {
+		t.Fatalf("políticas dos turnos = %v", vistas)
+	}
 }
 
 type fonteDePedidosIndisponivel struct{}

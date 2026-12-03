@@ -33,6 +33,7 @@ import (
 	"go-concierge/internal/harness/pedidos"
 	"go-concierge/internal/harness/persistencia"
 	"go-concierge/internal/identidade"
+	semente "go-concierge/seeds/catalogo"
 )
 
 // Sender entrega a resposta do concierge ao protocolo do ATENDE.
@@ -926,6 +927,11 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 			return sess, err
 		}
 		ctx = context.WithValue(ctx, chaveCatalogoExecucao{}, cat)
+	}
+	if cat := s.catalogoDoContexto(ctx); cat != nil {
+		if politica, err := cat.LerArquivo(semente.AgenteConcierge, semente.CaminhoPoliticaMemoria); err == nil {
+			ctx = memoria.ComPolitica(ctx, string(politica))
+		}
 	}
 	revisaoMemoria := s.revisaoMemoria(contato)
 	cfg, mem, def, err := s.prepararTurno(ctx, sess, m, condo)

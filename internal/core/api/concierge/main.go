@@ -822,17 +822,31 @@ func (s *servidor) lerArquivo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"caminho": q.Get("caminho"), "conteudo": string(raw)})
+	writeJSON(w, 200, map[string]any{"caminho": q.Get("caminho"), "conteudo": string(raw), "versao": okf.Versao(string(raw))})
 }
 
 func (s *servidor) salvarArquivo(w http.ResponseWriter, r *http.Request) {
 	var corpo struct {
-		Agente   string `json:"agente"`
-		Caminho  string `json:"caminho"`
-		Conteudo string `json:"conteudo"`
+		Agente   string  `json:"agente"`
+		Caminho  string  `json:"caminho"`
+		Conteudo string  `json:"conteudo"`
+		Versao   *string `json:"versao,omitempty"`
 	}
 	if err := decodificarJSON(w, r, &corpo, limiteCorpoArquivo); err != nil {
 		writeErr(w, 400, err)
+		return
+	}
+	if corpo.Versao != nil {
+		versao, err := s.cat.SalvarArquivoVersionado(corpo.Agente, corpo.Caminho, []byte(corpo.Conteudo), *corpo.Versao)
+		if errors.Is(err, okf.ErrVersaoDesatualizada) {
+			writeJSON(w, http.StatusConflict, erroAPI{Codigo: "VERSAO_DESATUALIZADA", Mensagem: "Este arquivo mudou desde que você abriu."})
+			return
+		}
+		if err != nil {
+			writeErr(w, 400, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"salvo": corpo.Caminho, "versao": versao})
 		return
 	}
 	if err := s.cat.SalvarArquivo(corpo.Agente, corpo.Caminho, []byte(corpo.Conteudo)); err != nil {

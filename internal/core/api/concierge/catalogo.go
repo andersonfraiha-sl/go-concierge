@@ -24,6 +24,9 @@ func abrirCatalogo(semente string, db banco.Banco) (*okf.Catalogo, error) {
 	if err := semearOuAvisar(ctx, pg, semente); err != nil {
 		return nil, fmt.Errorf("preparar catálogo: %w", err)
 	}
+	if err := pg.InserirPoliticaMemoriaSeAusente(ctx); err != nil {
+		return nil, fmt.Errorf("preparar política de memória: %w", err)
+	}
 	arquivos, err := pg.Listar(ctx)
 	if err != nil {
 		return nil, err

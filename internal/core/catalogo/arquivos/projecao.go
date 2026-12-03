@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	semente "go-concierge/seeds/catalogo"
 )
 
 // Projecao compila a pasta num system prompt (princípio ICM: o modelo lê uma
@@ -166,7 +168,7 @@ func (c *Catalogo) Politicas(a *Agent) string { return c.politicas(a) }
 func (c *Catalogo) politicas(a *Agent) string {
 	var pedacos []string
 	for _, f := range a.Arquivos["rules"] {
-		if f.Caminho == "rules/output.md" {
+		if f.Caminho == "rules/output.md" || f.Caminho == semente.CaminhoPoliticaMemoria {
 			continue
 		}
 		if t := c.lerArquivo(a, f); t != "" {

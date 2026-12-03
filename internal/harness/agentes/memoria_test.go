@@ -3,17 +3,41 @@ package agentes
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/cloudwego/eino/schema"
 
 	"go-concierge/internal/harness/memoria"
+	semente "go-concierge/seeds/catalogo"
 )
 
 func extratorQueResponde(texto string) *ExtratorLLM {
 	return &ExtratorLLM{gerar: func(context.Context, []*schema.Message) (*schema.Message, error) {
 		return schema.AssistantMessage(texto, nil), nil
 	}}
+}
+
+func TestExtratorUsaPoliticaDoTurnoEConservaMemoria(t *testing.T) {
+	var recebidas []*schema.Message
+	e := &ExtratorLLM{gerar: func(_ context.Context, msgs []*schema.Message) (*schema.Message, error) {
+		recebidas = msgs
+		return schema.AssistantMessage(`{"fatos":[]}`, nil), nil
+	}}
+	atual := memoria.Memoria{Fatos: []memoria.Fato{{Chave: "pets", Texto: "tem cachorro"}}}
+	ctx := memoria.ComPolitica(t.Context(), "política personalizada")
+	if _, err := e.Extrair(ctx, "mensagem", "resposta", atual); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(recebidas[0].Content, "política personalizada\n\n") || !strings.Contains(recebidas[0].Content, `{"fatos":[{"chave":"...","texto":"...","confianca":0.0}]}`) || !strings.Contains(recebidas[1].Content, "tem cachorro") {
+		t.Fatalf("mensagens = %+v", recebidas)
+	}
+	if _, err := e.Extrair(t.Context(), "mensagem", "resposta", atual); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(recebidas[0].Content, strings.TrimSpace(semente.PoliticaMemoriaPadrao)+"\n\n") {
+		t.Fatal("política padrão não utilizada")
+	}
 }
 
 func TestExtratorLLMRespostaForaDoFormato(t *testing.T) {

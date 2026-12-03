@@ -223,6 +223,20 @@ func TestProjecao(t *testing.T) {
 	}
 }
 
+func TestPoliticaDeMemoriaNaoEntraNaProjecao(t *testing.T) {
+	c, _ := montaFamilia(t)
+	if err := c.SalvarArquivo("agentes/pai", "rules/memoria-do-morador.md", []byte("instrução exclusiva")); err != nil {
+		t.Fatal(err)
+	}
+	pai, err := c.Load(filepath.Join(c.Root, "agentes/pai"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(c.Projecao(pai), "instrução exclusiva") || strings.Contains(c.Politicas(pai), "instrução exclusiva") {
+		t.Fatal("política de extração vazou")
+	}
+}
+
 func TestCriarExcluir(t *testing.T) {
 	c, root := montaFamilia(t)
 	rel, mud, err := c.CriarAgente(NovoAgente{Pai: "agentes/pai", Nome: "observador", Tipo: Operador, Descricao: "observa a sessão", Caixinhas: []string{"rules", "workflows", "knowledge"}, Caso: true, Recursos: []string{"faq.buscar"}})

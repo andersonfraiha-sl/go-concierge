@@ -85,6 +85,8 @@ As operações implementadas de turno e leitura de canais têm prazo de três se
 
 O conteúdo publicado é relido por HTTP no escopo do canal a cada turno, com prazo de três segundos. A carga inicial de regras usa HTTP com prazo de cinco segundos; as escritas confirmadas no mesmo processo notificam explicitamente o único índice em memória. A consulta pública do CLI tem prazo de trinta segundos e resposta limitada a 64 MiB.
 
+A política de extração da memória do morador é editada em Regras gerais no Studio e armazenada em `agentes/concierge/rules/memoria-do-morador.md`. O bootstrap inclui o padrão quando ausente, sem sobrescrever edições. Cada turno usa a política de seu retrato do catálogo; ela não integra o prompt de atendimento. A gravação versionada detecta edições concorrentes, e a edição segue as permissões existentes do catálogo.
+
 A ordem de inicialização é: banco e preparação de infraestrutura, API privada de dados, consumidores e aquecimento, API pública pronta. A readiness pública observa a disponibilidade do listener privado.
 
 No encerramento, o processo para novas entradas, aguarda os turnos e extrações pendentes, fecha a API de dados e por último fecha o banco.
