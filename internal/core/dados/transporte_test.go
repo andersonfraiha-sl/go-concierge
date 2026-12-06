@@ -19,6 +19,7 @@ import (
 	atende "go-concierge/internal/harness/atendimento"
 	"go-concierge/internal/harness/ganchos/auditoria"
 	"go-concierge/internal/harness/pedidos"
+	"go-concierge/internal/identidade"
 )
 
 type gravadorFunc func(context.Context, atende.RegistroSessao, escopo.Contato, pedidos.Carteira, []auditoria.Linha) error
@@ -63,6 +64,81 @@ func TestTransporteTurnoUsaHTTPAutenticado(t *testing.T) {
 	}
 	if chamadas.Load() != 1 {
 		t.Fatalf("chamadas = %d", chamadas.Load())
+	}
+}
+
+func TestCapacidadesTecnicasIsolamAdministracaoDoRuntime(t *testing.T) {
+	autoridade, err := identidade.NovaAutoridade()
+	if err != nil {
+		t.Fatal(err)
+	}
+	servidor, runtime, _, err := IniciarConfigurado(Config{
+		Turno:                gravadorFunc(nil),
+		Sessoes:              atende.NovaSessaoEmMemoria(),
+		AdministracaoPrivada: NovasOperacoesAdministrativas(autoridade.Verificador(), escopo.Implantacao{}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = servidor.Fechar(context.Background()) })
+	admin := servidor.ClienteAdministrativo()
+	integracao := servidor.ClienteIntegracao()
+	if admin == nil || integracao == nil || admin.token == runtime.token || admin.token == integracao.token || integracao.token == runtime.token || admin.token == "" || integracao.token == "" {
+		t.Fatal("credenciais técnicas não são independentes")
+	}
+	for _, rota := range []string{rotaContatosAdmin, rotaSessaoAdmin} {
+		for _, caso := range []struct {
+			cliente *Cliente
+			status  int
+		}{{runtime, http.StatusUnauthorized}, {integracao, http.StatusUnauthorized}, {admin, http.StatusBadRequest}} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, runtime.base+rota, strings.NewReader("{"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+caso.cliente.token)
+			res, err := runtime.http.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res.StatusCode != caso.status {
+				t.Fatalf("rota %s: status %d, esperado %d", rota, res.StatusCode, caso.status)
+			}
+		}
+	}
+	for _, caso := range []struct {
+		cliente *Cliente
+		status  int
+	}{{runtime, http.StatusUnauthorized}, {admin, http.StatusUnauthorized}, {integracao, http.StatusBadRequest}} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, runtime.base+rotaContatosIntegracao, strings.NewReader("{"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+caso.cliente.token)
+		res, err := runtime.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != caso.status {
+			t.Fatalf("rota de integração: status %d, esperado %d", res.StatusCode, caso.status)
+		}
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, runtime.url, strings.NewReader("{"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+admin.token)
+	res, err := runtime.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("token administrativo acessou runtime: status %d", res.StatusCode)
+	}
+	if _, err := admin.sessaoAdmin(t.Context(), pedidoSessaoAdmin{Acao: "desconhecida", Empresa: "empresa"}, false); !errors.Is(err, atende.ErrGravacaoRecusada) {
+		t.Fatalf("ação administrativa desconhecida: %v", err)
 	}
 }
 

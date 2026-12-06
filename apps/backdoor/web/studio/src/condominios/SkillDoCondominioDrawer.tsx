@@ -1,7 +1,6 @@
 import { Box, Button, Drawer } from '@mui/material';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { pode, useEu, usePodeEditar } from '@/acesso/eu';
 import { GAVETA } from '@/theme/tokens';
 import { AjustesDaSkill } from './AjustesDaSkill';
 import { Cabecalho } from './Cabecalho';
@@ -50,7 +49,6 @@ export function SkillDoCondominioDrawer(props: Props): ReactNode {
 function ConteudoDoDrawer(props: Props): ReactNode {
   const { estado, condominio, caso, titulo, editavel, onFechar } = props;
   const { cabecalho, quem, rodape } = useHabilitacaoDaSkill(props);
-  const podeVerTextoDaSkill = usePodeEditar('skills.editar_textos');
   const alvo = { estado, condominio, caso, editavel };
 
   return (
@@ -59,7 +57,7 @@ function ConteudoDoDrawer(props: Props): ReactNode {
       <QuemPodeUsar {...quem} />
       <OrientacaoDaSkill {...alvo} />
       <AjustesDaSkill {...alvo} />
-      {podeVerTextoDaSkill && <ComoReconhece descricao={caso.descricao} />}
+      <ComoReconhece descricao={caso.descricao} />
       <RodapeDoDrawer caso={caso} {...rodape} />
     </Box>
   );
@@ -104,10 +102,9 @@ function useHabilitacaoDaSkill({ estado, condominio, caso, editavel }: Props) {
 type RodapeProps = { caso: Caso; podeVoltar: boolean; gravando: boolean; onVoltar: () => void };
 
 function RodapeDoDrawer({ caso, podeVoltar, gravando, onVoltar }: RodapeProps): ReactNode {
-  const { data: eu } = useEu();
   return (
     <Box sx={{ display: 'flex', gap: 1, mt: 'auto', pt: 2 }}>
-      {eu && pode(eu, 'skills.ler') && <VerOFluxo nome={caso.nome} />}
+      <VerOFluxo nome={caso.nome} />
       {podeVoltar && (
         <Button
           variant="contained"

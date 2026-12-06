@@ -10,17 +10,14 @@ import (
 	"time"
 )
 
-func TestProvaDePrincipalVerificaOrigemPropositoEValidade(t *testing.T) {
+func TestProvaDeIntegracaoVerificaOrigemPropositoEValidade(t *testing.T) {
 	a, err := NovaAutoridade()
 	if err != nil {
 		t.Fatal(err)
 	}
-	prova, err := a.Emitir("usuario@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if usuario, ok := a.Verificador().Verificar(prova); !ok || usuario != "usuario@example.com" {
-		t.Fatalf("principal=%q válido=%v", usuario, ok)
+	prova, err := a.EmitirIntegracao()
+	if err != nil || !a.Verificador().VerificarIntegracao(prova) {
+		t.Fatalf("prova válida: %v", err)
 	}
 	assinar := func(p principal) string {
 		bruto, err := json.Marshal(p)
@@ -34,11 +31,12 @@ func TestProvaDePrincipalVerificaOrigemPropositoEValidade(t *testing.T) {
 	}
 	for nome, invalida := range map[string]string{
 		"assinatura adulterada": prova + "x",
-		"propósito incorreto":   assinar(principal{Usuario: "usuario@example.com", Proposito: "outra-api", Expira: time.Now().Add(time.Minute).Unix()}),
-		"expirada":              assinar(principal{Usuario: "usuario@example.com", Proposito: propositoDados, Expira: time.Now().Add(-time.Second).Unix()}),
+		"propósito incorreto":   assinar(principal{Usuario: "integracao", Proposito: "outra-api", Expira: time.Now().Add(time.Minute).Unix()}),
+		"expirada":              assinar(principal{Usuario: "integracao", Proposito: "concierge-integracao-dados-v1", Expira: time.Now().Add(-time.Second).Unix()}),
+		"sujeito incorreto":     assinar(principal{Usuario: "outro", Proposito: "concierge-integracao-dados-v1", Expira: time.Now().Add(time.Minute).Unix()}),
 	} {
 		t.Run(nome, func(t *testing.T) {
-			if _, ok := a.Verificador().Verificar(invalida); ok {
+			if a.Verificador().VerificarIntegracao(invalida) {
 				t.Fatal("prova inválida aceita")
 			}
 		})
@@ -47,15 +45,10 @@ func TestProvaDePrincipalVerificaOrigemPropositoEValidade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := outro.Verificador().Verificar(prova); ok {
+	if outro.Verificador().VerificarIntegracao(prova) {
 		t.Fatal("prova de outro processo aceita")
 	}
-	ctx := ComProva(ComUsuario(context.Background(), "usuario@example.com"), prova)
-	ctx = ComoRuntime(ctx)
-	if _, ok := Usuario(ctx); ok {
-		t.Fatal("identidade administrativa vazou para runtime")
-	}
-	if _, ok := Prova(ctx); ok {
-		t.Fatal("prova administrativa vazou para runtime")
+	if _, ok := Prova(ComoRuntime(ComProva(context.Background(), prova))); ok {
+		t.Fatal("prova de integração vazou para runtime")
 	}
 }

@@ -5,7 +5,7 @@
 import http from 'k6/http';
 
 const BASE = __ENV.BASE_URL || 'http://127.0.0.1:18092';
-const HEADERS = { 'Content-Type': 'application/json', 'X-Dev-Usuario': __ENV.DEV_USUARIO || 'admin-superlogica' };
+const HEADERS = { 'Content-Type': 'application/json' };
 
 export const options = {
   vus: Number(__ENV.VUS || 15),

@@ -1,12 +1,14 @@
 # Banco v2
 
-Esta etapa materializa as 24 tabelas, 197 colunas e 24 FKs do [desenho aprovado](../../../docs/modelagem/concierge-v2/README.md), em inglês. A baseline destina-se a um banco PostgreSQL 18 novo e vazio, sem migração dos registros antigos.
+O histórico começa pela baseline de 24 tabelas do [desenho aprovado](../../../docs/modelagem/concierge-v2/README.md), em inglês. A versão atual possui 19 tabelas. A baseline destina-se a um banco PostgreSQL 18 novo e vazio, sem migração dos registros antigos.
 
 O bootstrap usa as migrations deste diretório e recusa bancos legados ou bancos não vazios sem a estrutura v2 antes de aplicar qualquer migration. Configure `DATABASE_URL` para um banco novo dedicado; o backend não cria bancos nem migra dados antigos. Nenhum banco, container ou volume preexistente é substituído.
 
-O cliente Ent interno continua em `internal/core/banco/ent`, com nomes de domínio em português e mapeamentos `Table`/`StorageKey` para as tabelas em inglês. Seus schemas são bindings de persistência e conservam tipos residuais necessários à compilação de código antigo; não são a fonte do DDL. O gerador antigo de migrations foi desativado. A fonte física canônica permanece `v2/ent/schema` e suas anotações, validadas contra a baseline. As consultas sqlc usam a baseline v2; sessões, memória e pedidos aplicam o recorte empresarial e pessoal nas consultas.
+O cliente Ent interno continua em `internal/core/banco/ent`, com nomes de domínio em português e mapeamentos `Table`/`StorageKey` para as tabelas em inglês. Seus schemas são bindings ativos de persistência; não são a fonte do DDL. `v2/ent/schema` e suas anotações descrevem a baseline histórica, não o esquema atual; migrations posteriores registram as alterações. Sessões, memória e pedidos aplicam o recorte empresarial e pessoal nas consultas.
 
-A migration `00002_access_roles.sql` semeia apenas definições globais de papéis e permissões. Empresa, condomínio, canal, credenciais e disponibilidade não recebem dados fictícios. Nesta fase, canais e casos empresariais são preparados por SQL/seed explícito, sem novas APIs de gestão.
+A versão 2 semeava os papéis e permissões administrativos. Na versão 3, `00003_remove_acesso_humano.sql` remove `users`, `roles`, `role_assignments`, `role_permissions` e `company_role_grants`. O rollback recria as tabelas e as definições de papel da versão 2. Recuperar usuários e atribuições personalizadas exige um backup anterior à migração.
+
+Os papéis dos participantes do atendimento em `company_use_cases.roles` fazem parte do contrato do caso de uso e continuam no banco.
 
 ## Fontes e geração
 
@@ -67,7 +69,7 @@ As FKs compostas incluem a empresa nos vínculos de canal, sessão, caso empresa
 
 ## Contratos e limites da camada de persistência
 
-As constraints protegem integridade relacional; não filtram leitura/escrita por operador. Não há autenticação nova, contexto empresarial de conexão, política RLS, GRANT ou trigger de autorização instalado. As tabelas de usuários/papéis conservam a estrutura planejada, sem conceder permissões por si mesmas. A autenticação existente é preservada; usuários, papéis, atribuições e concessões são persistidos nas tabelas v2. Escopos condominiais incluem empresa e ID ERP na autorização.
+As constraints protegem integridade relacional; não filtram leitura/escrita por operador. Não há contexto empresarial de conexão, política RLS, GRANT ou trigger de autorização instalado. As tabelas de acesso humano foram removidas; os papéis de negócio em `company_use_cases.roles` permanecem.
 
 As garantias de aplicação e seus pontos de revisão são:
 

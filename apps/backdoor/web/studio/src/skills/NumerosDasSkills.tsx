@@ -8,13 +8,12 @@ import { type Problemas, quartaEstatistica } from './estatisticas';
 type Props = {
   skills: readonly SkillResumo[];
   problemas: ReadonlyMap<string, Problemas>;
-  podeVerProblemas: boolean;
   arvore: { isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown };
 };
 
 /** 4º cartão; "Com problema" depende da árvore, então não mostra número antes de ela carregar. */
-function QuartoCartao({ skills, problemas, podeVerProblemas, arvore }: Props): ReactNode {
-  if (podeVerProblemas && arvore.isError) {
+function QuartoCartao({ skills, problemas, arvore }: Props): ReactNode {
+  if (arvore.isError) {
     return (
       <ErroComRetry
         mensagem={arvore.error?.message ?? 'Não foi possível carregar os problemas.'}
@@ -22,7 +21,7 @@ function QuartoCartao({ skills, problemas, podeVerProblemas, arvore }: Props): R
       />
     );
   }
-  if (podeVerProblemas && arvore.isPending) {
+  if (arvore.isPending) {
     return (
       <CartaoDeNumero
         rotulo="Com problema"
@@ -30,7 +29,7 @@ function QuartoCartao({ skills, problemas, podeVerProblemas, arvore }: Props): R
       />
     );
   }
-  return <CartaoDeNumero {...quartaEstatistica(skills, problemas, podeVerProblemas)} />;
+  return <CartaoDeNumero {...quartaEstatistica(skills, problemas)} />;
 }
 
 /** Os 4 cartões de número do topo; os totais não mudam com a busca. */

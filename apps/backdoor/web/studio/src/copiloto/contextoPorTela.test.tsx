@@ -3,7 +3,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import { ArquivosAba } from '@/avancado/ArquivosAba';
 import { ConciergePage } from '@/concierge/ConciergePage';
 import { CondominioPage } from '@/condominios/CondominioPage';
@@ -14,7 +13,7 @@ import fixtureDoFluxo from '@/fluxo/modelo/agendar-mudanca.fixture.json';
 import { SkillEditorPage } from '@/skills/SkillEditorPage';
 import { SkillsPage } from '@/skills/SkillsPage';
 import { digitarNoFim } from '@/test/editorRico';
-import { json, responderCom } from '@/test/fetchFalso';
+import { json, responderCom as responder } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { tokens } from '@/theme/tokens';
 import { PainelDoCopiloto } from './PainelDoCopiloto';
@@ -22,26 +21,8 @@ import { PainelDoCopiloto } from './PainelDoCopiloto';
 type Rota = (req: Request) => Response | Promise<Response>;
 type Rotas = Record<string, Rota>;
 
-const construtor: Eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: [
-    'skills.ler',
-    'skills.editar_textos',
-    'condominios.habilitar',
-    'condominios.editar',
-    'studio.avancado',
-  ],
-  administradoraId: null,
-  dev: false,
-};
-const gestor: Eu = {
-  ...construtor,
-  papel: 'gestor',
-  permissoes: ['skills.ler', 'condominios.habilitar'],
-  administradoraId: 'adm-exemplo',
-};
+const responderCom = (rotas: Parameters<typeof responder>[0]) =>
+  responder({ 'GET /api/agentes': () => json({ agentes: [] }), ...rotas });
 
 const textosLidos = (resumo: string, versao = 'v1') => ({
   caminho: 'agentes/concierge/agentes/agendar-mudanca',
@@ -90,14 +71,13 @@ const respostaCom = (resumo: string, operacao: unknown) => ({
   recusas: [],
 });
 
-type Montagem = { tela: ReactNode; rota?: string; caminho?: string; eu?: Eu; rotas?: Rotas };
+type Montagem = { tela: ReactNode; rota?: string; caminho?: string; rotas?: Rotas };
 
 /** Tela com o painel aberto; devolve cada corpo enviado a POST /api/copiloto. */
-function montar({ tela, rota = '/', caminho = '*', eu = construtor, rotas = {} }: Montagem) {
+function montar({ tela, rota = '/', caminho = '*', rotas = {} }: Montagem) {
   localStorage.setItem('studio.copilotoAberto', 'true');
   const pedidos: Array<{ contexto: unknown }> = [];
   responderCom({
-    'GET /api/eu': () => json(eu),
     'GET /api/copiloto/estado': () => json({ disponivel: true }),
     'POST /api/copiloto': async (req) => {
       pedidos.push(await req.json());
@@ -241,7 +221,7 @@ describe('contexto do Copiloto por tela', () => {
 
   it('sendsAdvancedFileContext', async () => {
     const { user, pedidos } = montar({
-      tela: <ArquivosAba no={noConcierge} editar />,
+      tela: <ArquivosAba no={noConcierge} />,
       rotas: {
         'GET /api/agente': () => json(agente),
         'GET /api/arquivo': () => json({ caminho: 'rules/politicas.md', conteudo: 'Regra' }),
@@ -255,21 +235,6 @@ describe('contexto do Copiloto por tela', () => {
       agente: 'concierge',
       caminho: 'rules/politicas.md',
     });
-  });
-
-  it('omitsAdvancedContextWithoutPermission', async () => {
-    const { user, pedidos } = montar({
-      tela: <ArquivosAba no={noConcierge} editar={false} />,
-      eu: gestor,
-      rotas: {
-        'GET /api/agente': () => json(agente),
-        'GET /api/arquivo': () => json({ caminho: 'rules/politicas.md', conteudo: 'Regra' }),
-      },
-    });
-    await user.click(await screen.findByRole('button', { name: 'politicas.md' }));
-    await screen.findByDisplayValue('Regra');
-
-    expect(await contextoEnviado(user, pedidos)).toEqual({ tela: 'skills' });
   });
 });
 

@@ -8,14 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"go-concierge/internal/acesso"
 	okf "go-concierge/internal/core/catalogo/arquivos"
-	admin "go-concierge/internal/harness/configuracao"
 )
-
-// API do Studio: as skills do Assistente (textos, fluxo, criar, duplicar, excluir) e quem
-// está usando (/api/eu). Nada é recusado por papel aqui: a Fundação embrulha estas rotas
-// com a permissão de cada uma. O servidor só recusa fluxo inválido (422) e versão velha (409).
 
 const (
 	prazoCatalogo = 10 * time.Second
@@ -25,101 +19,14 @@ const (
 var errCorpoInvalido = errors.New("corpo inválido")
 
 func (s *servidor) rotasStudio(mux *http.ServeMux) {
-	mux.Handle("GET /api/eu", s.autenticado(http.HandlerFunc(s.studioEu)))
-	mux.Handle("GET /api/skills", s.protegidaEmAlgum(acesso.SkillsLer, s.comCatalogo((*servidor).studioListar)))
-	mux.Handle("POST /api/skills", s.protegida(acesso.SkillsCriar, alvoSuperlogica, s.comCatalogo((*servidor).studioCriar)))
-	mux.Handle("GET /api/skills/{nome}", s.protegidaEmAlgum(acesso.SkillsLer, s.comCatalogo((*servidor).studioLerTextos)))
-	mux.Handle("PUT /api/skills/{nome}/textos", s.protegida(acesso.SkillsEditarTextos, alvoSuperlogica, s.comCatalogo((*servidor).studioSalvarTextos)))
-	mux.Handle("POST /api/skills/{nome}/duplicar", s.protegida(acesso.SkillsCriar, alvoSuperlogica, s.comCatalogo((*servidor).studioDuplicar)))
-	mux.Handle("DELETE /api/skills/{nome}", s.protegida(acesso.SkillsExcluir, alvoSuperlogica, s.comCatalogo((*servidor).studioExcluir)))
-	mux.Handle("GET /api/skills/{nome}/fluxo", s.protegidaEmAlgum(acesso.SkillsLer, s.comCatalogo((*servidor).studioLerFluxo)))
-	mux.Handle("PUT /api/skills/{nome}/fluxo", s.protegida(acesso.SkillsEditarFluxo, alvoSuperlogica, s.comCatalogo((*servidor).studioSalvarFluxo)))
-}
-
-// ---- /api/eu ----
-
-type eu struct {
-	ID               string   `json:"id"`
-	Nome             string   `json:"nome"`
-	Papel            string   `json:"papel"`
-	Permissoes       []string `json:"permissoes"`
-	AdministradoraID *string  `json:"administradoraId"` // null = Superlógica
-	// CondominioID: o único condomínio de quem só tem acesso por condomínio; null nos demais.
-	CondominioID *string `json:"condominioId"`
-	Dev          bool    `json:"dev"`
-}
-
-var errAdministradoraAmbigua = errors.New("usuário vê mais de uma administradora")
-
-// montarEu descreve o usuário carregado. Só consulta o mapeamento quando ele não é da
-// Superlógica. Quem só tem condomínio atribuído pertence à administradora dona dele: sem isso
-// o Studio o confundiria com a Superlógica (administradoraId null).
-func montarEu(a acesso.Acesso, m admin.Mapeamento, dev bool) (eu, error) {
-	adms := m.Administradoras
-	quem := eu{
-		ID: a.UsuarioID, Nome: a.Nome, Papel: acesso.PapelPrincipal(a), Dev: dev,
-		Permissoes: make([]string, 0),
-	}
-	for _, p := range acesso.PermissoesEmAlgum(a) {
-		quem.Permissoes = append(quem.Permissoes, string(p))
-	}
-	if acesso.Permitido(a, acesso.SkillsLer, acesso.Escopo{Tipo: acesso.TipoSuperlogica}) {
-		return quem, nil
-	}
-	visiveis := administradorasVisiveis(a, adms)
-	if len(visiveis) > 1 {
-		return eu{}, errAdministradoraAmbigua
-	}
-	if len(visiveis) == 1 {
-		quem.AdministradoraID = &visiveis[0].ID
-		return quem, nil
-	}
-	return comCondominios(quem, a, m)
-}
-
-// comCondominios preenche a administradora e o condomínio de quem não lê nenhuma
-// administradora inteira: a dona dos condomínios dele e, se for um só, o condomínio.
-func comCondominios(quem eu, a acesso.Acesso, m admin.Mapeamento) (eu, error) {
-	ids := condominiosVisiveis(a, m.Condominios)
-	donas := map[string]bool{}
-	for _, id := range ids {
-		if dona := a.AdministradoraDe[id]; dona != "" {
-			donas[dona] = true
-		}
-	}
-	if len(donas) > 1 {
-		return eu{}, errAdministradoraAmbigua
-	}
-	for dona := range donas {
-		quem.AdministradoraID = &dona
-	}
-	if len(ids) == 1 {
-		quem.CondominioID = &ids[0]
-	}
-	return quem, nil
-}
-
-func (s *servidor) studioEu(w http.ResponseWriter, r *http.Request) {
-	a, ok := acessoDe(r.Context())
-	if !ok {
-		responderNaoAutenticado(w)
-		return
-	}
-	var m admin.Mapeamento
-	if !acesso.Permitido(a, acesso.SkillsLer, acesso.Escopo{Tipo: acesso.TipoSuperlogica}) {
-		lido, err := s.admin.Ler(r.Context())
-		if err != nil {
-			s.responderErroInterno(w, r, "ler administradoras do usuário", err)
-			return
-		}
-		m = lido
-	}
-	quem, err := montarEu(a, m, s.authMode == authModeDev)
-	if errors.Is(err, errAdministradoraAmbigua) {
-		writeJSON(w, http.StatusConflict, erroAPI{Codigo: "ADMINISTRADORA_AMBIGUA", Mensagem: "Seu usuário está em mais de uma administradora. Peça para a Superlógica ajustar seu acesso."})
-		return
-	}
-	writeJSON(w, http.StatusOK, quem)
+	mux.HandleFunc("GET /api/skills", s.comCatalogo((*servidor).studioListar))
+	mux.HandleFunc("POST /api/skills", s.comCatalogo((*servidor).studioCriar))
+	mux.HandleFunc("GET /api/skills/{nome}", s.comCatalogo((*servidor).studioLerTextos))
+	mux.HandleFunc("PUT /api/skills/{nome}/textos", s.comCatalogo((*servidor).studioSalvarTextos))
+	mux.HandleFunc("POST /api/skills/{nome}/duplicar", s.comCatalogo((*servidor).studioDuplicar))
+	mux.HandleFunc("DELETE /api/skills/{nome}", s.comCatalogo((*servidor).studioExcluir))
+	mux.HandleFunc("GET /api/skills/{nome}/fluxo", s.comCatalogo((*servidor).studioLerFluxo))
+	mux.HandleFunc("PUT /api/skills/{nome}/fluxo", s.comCatalogo((*servidor).studioSalvarFluxo))
 }
 
 // ---- skills ----

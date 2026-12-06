@@ -404,7 +404,7 @@ func TestBotaoIdentidadeDevolveContratoDaConsole(t *testing.T) {
 		gruviOK: true,
 		atende:  &atende.Servico{Config: harness.Config{MCP: fake}},
 	}
-	r := httptest.NewRequest("GET", "/api/atende/identidade?phone=19+98162-1916", nil)
+	r := httptest.NewRequest("GET", "/api/atende/identidade?company_id=5982&phone=19+98162-1916", nil)
 	w := httptest.NewRecorder()
 	s.atendeIdentidade(w, r)
 	if w.Code != 200 {
@@ -427,6 +427,11 @@ func TestBotaoIdentidadeDevolveContratoDaConsole(t *testing.T) {
 	}
 	if fake.chamadas != 1 || fake.args["companyId"] != "5982" || fake.args["filter_mobile_number"] != "5519981621916" {
 		t.Fatalf("chamada MCP filtrada pelo telefone B2C: %+v", fake)
+	}
+	w = httptest.NewRecorder()
+	s.atendeIdentidade(w, httptest.NewRequest("GET", "/api/atende/identidade?company_id=outra&phone=19+98162-1916", nil))
+	if w.Code != http.StatusForbidden || fake.chamadas != 1 {
+		t.Fatalf("empresa divergente: status %d, chamadas %d: %s", w.Code, fake.chamadas, w.Body)
 	}
 }
 
@@ -480,12 +485,14 @@ func TestRotasDeMemoriaExigemAdministradora(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := &servidor{atende: &atende.Servico{Sessoes: atende.NewSessoes(atende.NovaSessaoEmMemoria()), Memorias: st}, memorias: st, implantacao: tt.implantacao,
-				acessos: acessosFake{atribuicoes: usuariosTeste(), mapeamento: mapeamentoTeste(t)}, autenticador: autenticadorDev{padrao: "admin"}}
+			sessoes := atende.NovaSessaoEmMemoria()
+			s := &servidor{atende: &atende.Servico{Sessoes: atende.NewSessoes(sessoes), Memorias: st}, sessoesAdmin: sessoes, memorias: st, implantacao: tt.implantacao}
 			mux := http.NewServeMux()
 			s.rotasAtende(mux)
 			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, httptest.NewRequest("GET", tt.url, nil))
+			r := httptest.NewRequest("GET", tt.url, nil)
+			r.RemoteAddr = "127.0.0.1:12345"
+			mux.ServeHTTP(w, r)
 			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.trecho) {
 				t.Fatalf("status %d: %s", w.Code, w.Body.String())
 			}
@@ -534,8 +541,7 @@ func servidorComSessoes(t *testing.T, implantacao escopo.Implantacao) *servidor 
 	}
 	return &servidor{
 		atende:      &atende.Servico{Sessoes: atende.NewSessoes(st), Implantacao: implantacao},
-		implantacao: implantacao, outbox: &atende.Outbox{},
-		acessos: acessosFake{atribuicoes: usuariosTeste(), mapeamento: mapeamentoTeste(t)}, autenticador: autenticadorDev{padrao: "admin"},
+		implantacao: implantacao, outbox: &atende.Outbox{}, sessoesAdmin: st, memorias: memoria.NovoFake(),
 	}
 }
 
@@ -568,7 +574,9 @@ func TestSessoesFicamNaImplantacao(t *testing.T) {
 			mux := http.NewServeMux()
 			s.rotasAtende(mux)
 			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, httptest.NewRequest(c.metodo, c.url, strings.NewReader(c.corpo)))
+			r := httptest.NewRequest(c.metodo, c.url, strings.NewReader(c.corpo))
+			r.RemoteAddr = "127.0.0.1:12345"
+			mux.ServeHTTP(w, r)
 			if w.Code != c.status || !strings.Contains(w.Body.String(), c.trecho) {
 				t.Fatalf("status %d: %s", w.Code, w.Body.String())
 			}

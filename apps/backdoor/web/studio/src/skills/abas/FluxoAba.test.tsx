@@ -1,22 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import fixture from '@/fluxo/modelo/agendar-mudanca.fixture.json';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { SOMBRA_DO_BLOCO_EM_EDICAO, tokens } from '@/theme/tokens';
 import { FluxoAba } from './FluxoAba';
-
-const construtor: Eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.editar_fluxo'],
-  administradoraId: null,
-  dev: false,
-};
-const gestor: Eu = { ...construtor, papel: 'gestor', administradoraId: 'adm-1' };
 
 const ferramentas = {
   account: 'conta',
@@ -46,9 +35,8 @@ const CONFLITO = 'Esta skill mudou desde que você abriu. Recarregue para contin
 
 type Rota = (req: Request) => Response | Promise<Response>;
 
-function rotas(eu: Eu, extras: Record<string, Rota> = {}): Record<string, Rota> {
+function rotas(extras: Record<string, Rota> = {}): Record<string, Rota> {
   return {
-    'GET /api/eu': () => json(eu),
     'GET /api/skills/agendar-mudanca/fluxo': () => json(fixture),
     'GET /api/nexus/recursos': () => json(ferramentas),
     ...extras,
@@ -162,7 +150,7 @@ describe('FluxoAba', () => {
   });
 
   it('rendersOneBlockPerStepInOrder', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     const { container } = montar();
     await bloco('Responder');
     expect(rotulosDosBlocos()).toEqual([
@@ -180,7 +168,7 @@ describe('FluxoAba', () => {
   });
 
   it('insertsBlockFromPlusBetweenBlocks', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     const { user } = montar();
     await bloco('Responder');
     const [entrePrimeiroESegundo] = await screen.findAllByRole('button', {
@@ -200,9 +188,7 @@ describe('FluxoAba', () => {
 
   it('marksGravarWithoutConfirmar', async () => {
     const corpos: unknown[] = [];
-    responderCom(
-      rotas(construtor, { 'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda(corpos) }),
-    );
+    responderCom(rotas({ 'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda(corpos) }));
     const { user } = montar();
     await selecionar('Confirmar');
     await user.click(screen.getByRole('button', { name: 'Excluir bloco' }));
@@ -221,9 +207,7 @@ describe('FluxoAba', () => {
 
   it('savesOneSecondAfterEdit', async () => {
     const corpos: unknown[] = [];
-    responderCom(
-      rotas(construtor, { 'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda(corpos) }),
-    );
+    responderCom(rotas({ 'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda(corpos) }));
     const { user } = montar();
     await selecionar('Confirmar');
     const campo = screen.getByRole('textbox', { name: 'Pergunta de confirmação' });
@@ -259,9 +243,7 @@ describe('FluxoAba', () => {
         },
         422,
       );
-    responderCom(
-      rotas(construtor, { 'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda([], rejeicao) }),
-    );
+    responderCom(rotas({ 'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda([], rejeicao) }));
     const conferirSaida = silenciarGravacaoAoSair();
     const { user, unmount } = montar();
     await selecionar('Confirmar');
@@ -278,9 +260,7 @@ describe('FluxoAba', () => {
 
   it('showsConflictAndKeepsEdit', async () => {
     const conflito = () => json({ codigo: 'VERSAO_ANTIGA', mensagem: CONFLITO }, 409);
-    responderCom(
-      rotas(construtor, { 'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda([], conflito) }),
-    );
+    responderCom(rotas({ 'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda([], conflito) }));
     const conferirSaida = silenciarGravacaoAoSair();
     const { user, unmount } = montar();
     await selecionar('Confirmar');
@@ -313,7 +293,7 @@ describe('FluxoAba', () => {
     const getGravado: Rota = () =>
       json({ ...fixture, versao: versaoAtual, fluxo: fluxoAtual, problemas: [] });
     responderCom(
-      rotas(construtor, {
+      rotas({
         'GET /api/skills/agendar-mudanca/fluxo': getGravado,
         'PUT /api/skills/agendar-mudanca/fluxo': putComVersao,
       }),
@@ -345,7 +325,7 @@ describe('FluxoAba', () => {
     const comLista = { ...fixture, fluxo: { ...fixture.fluxo, blocos } };
     const corpos: { fluxo: { blocos: { id: string; com?: unknown }[] } }[] = [];
     responderCom(
-      rotas(construtor, {
+      rotas({
         'GET /api/skills/agendar-mudanca/fluxo': () => json(comLista),
         'PUT /api/skills/agendar-mudanca/fluxo': putQueGuarda(corpos),
       }),
@@ -374,16 +354,14 @@ describe('FluxoAba', () => {
         { codigo: 'SEM_GATILHO', nivel: 'aviso', mensagem: 'Nenhuma frase leva a esta skill.' },
       ],
     };
-    responderCom(
-      rotas(construtor, { 'GET /api/skills/agendar-mudanca/fluxo': () => json(comAviso) }),
-    );
+    responderCom(rotas({ 'GET /api/skills/agendar-mudanca/fluxo': () => json(comAviso) }));
     montar();
     expect(await screen.findByText('Nenhuma frase leva a esta skill.')).toBeInTheDocument();
   });
 
   it('showsToolsLoadError', async () => {
     responderCom(
-      rotas(construtor, {
+      rotas({
         'GET /api/nexus/recursos': () => json({ codigo: 'ERRO', mensagem: 'Caiu.' }, 500),
       }),
     );
@@ -405,9 +383,7 @@ describe('FluxoAba', () => {
         },
       ],
     };
-    responderCom(
-      rotas(construtor, { 'GET /api/skills/agendar-mudanca/fluxo': () => json(comAviso) }),
-    );
+    responderCom(rotas({ 'GET /api/skills/agendar-mudanca/fluxo': () => json(comAviso) }));
     montar();
     const buscar = await bloco('Buscar dados');
     expect(
@@ -418,7 +394,7 @@ describe('FluxoAba', () => {
 
   it('showsNoFlowMessage', async () => {
     responderCom(
-      rotas(construtor, {
+      rotas({
         'GET /api/skills/agendar-mudanca/fluxo': () =>
           json({ codigo: 'SEM_FLUXO', mensagem: 'Skill sem fluxo.' }, 404),
       }),
@@ -429,18 +405,8 @@ describe('FluxoAba', () => {
     ).toBeInTheDocument();
   });
 
-  it('gestorSeesReadOnly', async () => {
-    responderCom(rotas(gestor));
-    const { container } = montar();
-    await selecionar('Confirmar');
-    expect(screen.queryByRole('button', { name: 'Adicionar bloco aqui' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Excluir bloco' })).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Pergunta de confirmação' })).toBeDisabled();
-    expect(container.querySelectorAll('.react-flow__node.draggable')).toHaveLength(0);
-  });
-
   it('numbersBlocksInOrder', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     montar();
     expect(within(await bloco('Buscar dados')).getByText('1')).toBeInTheDocument();
     expect(within(await bloco('Pedir escolha')).getByText('2')).toBeInTheDocument();
@@ -448,7 +414,7 @@ describe('FluxoAba', () => {
   });
 
   it('marksBlockTypeWithLeftBar', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     montar();
     expect(await bloco('Buscar dados')).toHaveStyle({
       borderLeftColor: tokens.color.studio.category.integrate,
@@ -462,80 +428,11 @@ describe('FluxoAba', () => {
   });
 
   it('onlyEditedBlockHasShadow', async () => {
-    responderCom(rotas(construtor));
+    responderCom(rotas());
     montar();
     await selecionar('Confirmar');
     expect(await bloco('Confirmar')).toHaveStyle({ boxShadow: SOMBRA_DO_BLOCO_EM_EDICAO });
     expect(await bloco('Buscar dados')).toHaveStyle({ boxShadow: 'none' });
-  });
-
-  it('showsReadOnlyBadgeForGestor', async () => {
-    responderCom(rotas(construtor));
-    const { unmount } = montar();
-    await bloco('Responder');
-    expect(screen.queryByText('Só leitura')).not.toBeInTheDocument();
-    unmount();
-
-    responderCom(rotas(gestor));
-    montar();
-    expect(await screen.findByText('Só leitura')).toBeInTheDocument();
-  });
-
-  it('hidesInformationIdWhenReadOnly', async () => {
-    responderCom(rotas(construtor));
-    const { unmount } = montar();
-    expect(await screen.findByText('data_mudanca')).toBeInTheDocument();
-    unmount();
-
-    responderCom(rotas(gestor));
-    montar();
-    await screen.findByText('Data da mudança');
-    expect(screen.queryByText('data_mudanca')).not.toBeInTheDocument();
-  });
-
-  it('showsSidebarInformationAsPlainTextForGestor', async () => {
-    responderCom(rotas(gestor));
-    montar();
-    expect(await screen.findByText('Data da mudança')).toBeInTheDocument();
-    expect(
-      screen.getByText('Para qual data você gostaria de agendar a mudança?'),
-    ).toBeInTheDocument();
-    expect(screen.getAllByText('Manhã (8h às 12h)').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('textbox', { name: 'Título' })).not.toBeInTheDocument();
-  });
-
-  it('hidesEditingControlsForGestor', async () => {
-    responderCom(rotas(gestor));
-    montar();
-    await selecionar('Buscar dados');
-    expect(screen.queryByRole('button', { name: /Adicionar bloco/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Excluir bloco' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Como o morador vê' })).toBeInTheDocument();
-  });
-
-  it('showsReadOnlyBannerAboveCanvasForGestor', async () => {
-    responderCom(rotas(construtor));
-    const { unmount } = montar();
-    await bloco('Responder');
-    expect(screen.queryByText(/Você vê o passo a passo como gestor/)).not.toBeInTheDocument();
-    unmount();
-
-    responderCom(rotas(gestor));
-    montar();
-    expect(await screen.findByText(/Você vê o passo a passo como gestor/)).toBeInTheDocument();
-  });
-
-  it('showsQuestionsAsPlainTextForGestor', async () => {
-    responderCom(rotas(gestor));
-    montar();
-    await selecionar('Perguntar');
-    expect(
-      screen.getByText('Para qual data você gostaria de agendar a mudança?'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Manhã (8h às 12h)')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('combobox', { name: 'Informações perguntadas' }),
-    ).not.toBeInTheDocument();
   });
 });
 
@@ -550,23 +447,20 @@ describe('FluxoAba em tela estreita', () => {
     });
   });
 
-  it.each([
-    ['autorizado', construtor, true],
-    ['leitor', { ...construtor, permissoes: ['skills.ler'] as string[] }, false],
-  ] as const)('%s mantém a permissão de edição', async (_papel, eu, editavel) => {
+  it('permite edição', async () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       writable: true,
       value: (query: string) => ({ ...original(query), matches: true }),
     });
-    responderCom(rotas(eu));
+    responderCom(rotas());
     const { container } = montar();
     await selecionar('Confirmar');
-    expect(Boolean(screen.queryByRole('button', { name: 'Excluir bloco' }))).toBe(editavel);
+    expect(screen.getByRole('button', { name: 'Excluir bloco' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Pergunta de confirmação' })).toHaveProperty(
       'disabled',
-      !editavel,
+      false,
     );
-    expect(container.querySelectorAll('.react-flow__node.draggable').length > 0).toBe(editavel);
+    expect(container.querySelectorAll('.react-flow__node.draggable').length).toBeGreaterThan(0);
   });
 });

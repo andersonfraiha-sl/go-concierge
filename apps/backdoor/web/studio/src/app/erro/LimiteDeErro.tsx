@@ -2,7 +2,6 @@ import { Alert, Box, Button, Link, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Outlet, Link as RouterLink, useLocation, useRouteError } from 'react-router';
-import { useEu } from '@/acesso/eu';
 import { FONTE_MONO } from '@/theme/tokens';
 import { falhaDeChunk, reportarErro } from './reportarErro';
 
@@ -34,13 +33,10 @@ class Limite extends Component<Props, Estado> {
 /** Envolve o conteúdo das rotas: menu e topbar ficam, só a área principal mostra o erro. */
 export function LimiteDeRota(): ReactNode {
   const { pathname } = useLocation();
-  const { data: eu } = useEu();
   const aoCapturar = (erro: unknown, info: ErrorInfo) =>
     reportarErro(erro, {
       origem: 'react',
       rota: pathname,
-      usuarioId: eu?.id ?? null,
-      dev: eu?.dev ?? false,
       componentStack: info.componentStack ?? undefined,
     });
   return (
@@ -69,7 +65,7 @@ function reportarUmaVez(erro: unknown, rota: string): void {
     if (jaReportados.has(erro)) return;
     jaReportados.add(erro);
   }
-  reportarErro(erro, { origem: 'react', rota, usuarioId: null, dev: false });
+  reportarErro(erro, { origem: 'react', rota });
 }
 
 type TelaProps = { erro: unknown; aoTentarDeNovo: () => void };

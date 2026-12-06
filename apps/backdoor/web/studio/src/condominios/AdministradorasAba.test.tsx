@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { AdministradorasAba } from './AdministradorasAba';
-import { construtor, rotasBase } from './estadoFalso';
+import { rotasBase } from './estadoFalso';
 import { gravador } from './paginaDeTeste';
 
 const ADMINISTRADORA = { id: 'adm-exemplo', nome: 'Administradora Exemplo' };
@@ -20,7 +20,7 @@ function condominio(id: string) {
 }
 
 function montar(condominios: ReturnType<typeof condominio>[] = []) {
-  responderCom(rotasBase(construtor));
+  responderCom(rotasBase());
   return renderComProvedores(
     <AdministradorasAba administradoras={[ADMINISTRADORA]} condominios={condominios} />,
   );
@@ -29,7 +29,7 @@ function montar(condominios: ReturnType<typeof condominio>[] = []) {
 describe('AdministradorasAba', () => {
   it('createsAdministradoraWithPost', async () => {
     const { corpos, handlers } = gravador('POST /api/admin/administradora');
-    responderCom({ ...rotasBase(construtor), ...handlers });
+    responderCom({ ...rotasBase(), ...handlers });
     const { user } = renderComProvedores(
       <AdministradorasAba administradoras={[ADMINISTRADORA]} condominios={[]} />,
     );
@@ -43,7 +43,7 @@ describe('AdministradorasAba', () => {
 
   it('showsConflictMessageOnDuplicateAdministradora', async () => {
     responderCom({
-      ...rotasBase(construtor),
+      ...rotasBase(),
       'POST /api/admin/administradora': () =>
         json({ codigo: 'JA_EXISTE', error: 'administradora nova-adm já existe' }, 409),
     });
@@ -61,7 +61,7 @@ describe('AdministradorasAba', () => {
 
   it('renamesAdministradoraWithPut', async () => {
     const { corpos, handlers } = gravador('PUT /api/admin/administradora');
-    responderCom({ ...rotasBase(construtor), ...handlers });
+    responderCom({ ...rotasBase(), ...handlers });
     const { user } = renderComProvedores(
       <AdministradorasAba administradoras={[ADMINISTRADORA]} condominios={[]} />,
     );
@@ -82,7 +82,7 @@ describe('AdministradorasAba', () => {
   });
 
   it('identifiesEachRowByItsOwnAdministradora', async () => {
-    responderCom(rotasBase(construtor));
+    responderCom(rotasBase());
     renderComProvedores(
       <AdministradorasAba
         administradoras={[ADMINISTRADORA, { id: 'adm-outra', nome: 'Outra Administradora' }]}

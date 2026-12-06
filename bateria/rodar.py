@@ -141,7 +141,7 @@ def main():
     ap.add_argument("--telefone", default="5519981621916")
     ap.add_argument("--nome", default="Vanderlei Martins")
     ap.add_argument("--tenant", default="69a5a131e67bd8e2f54e5981")
-    # o webhook real exige HMAC e a conexão do ATENDE completa; local, o emulador (AUTH_MODE=dev)
+    # o webhook real exige HMAC e a conexão do ATENDE completa; a bateria local usa o emulador
     ap.add_argument("--webhook", default="/emulador/atende/webhook")
     a = ap.parse_args()
     cfg = {"telefone": a.telefone, "nome": a.nome, "tenant": a.tenant, "webhook": a.webhook}

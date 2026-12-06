@@ -14,7 +14,6 @@ import {
   Typography,
 } from '@mui/material';
 import { type ReactNode, useState } from 'react';
-import { usePodeEditar } from '@/acesso/eu';
 import { type Ferramenta, useFerramentas } from '@/catalogo/contratos';
 import { useContextoDaTela } from '@/copiloto/useContextoDaTela';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -46,9 +45,9 @@ function agruparPorClasse(ferramentas: readonly Ferramenta[]): [Classe, Ferramen
   ]).filter(([, grupo]) => grupo.length > 0);
 }
 
-type CabecalhoProps = { podeEditar: boolean; onNova: () => void };
+type CabecalhoProps = { onNova: () => void };
 
-function CabecalhoDaPagina({ podeEditar, onNova }: CabecalhoProps): ReactNode {
+function CabecalhoDaPagina({ onNova }: CabecalhoProps): ReactNode {
   return (
     <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
       <Box sx={{ flex: 1 }}>
@@ -59,11 +58,9 @@ function CabecalhoDaPagina({ podeEditar, onNova }: CabecalhoProps): ReactNode {
           Sistemas que as skills consultam e onde gravam.
         </Typography>
       </Box>
-      {podeEditar && (
-        <Button variant="contained" startIcon={<AddIcon />} onClick={onNova}>
-          Nova ferramenta
-        </Button>
-      )}
+      <Button variant="contained" startIcon={<AddIcon />} onClick={onNova}>
+        Nova ferramenta
+      </Button>
     </Box>
   );
 }
@@ -72,17 +69,10 @@ type ResultadoProps = {
   consulta: ReturnType<typeof useFerramentas>;
   skills: readonly SkillResumo[];
   filtro: string;
-  podeEditar: boolean;
   onAbrir: (ferramenta: Ferramenta) => void;
 };
 
-function ResultadoDaConsulta({
-  consulta,
-  skills,
-  filtro,
-  podeEditar,
-  onAbrir,
-}: ResultadoProps): ReactNode {
+function ResultadoDaConsulta({ consulta, skills, filtro, onAbrir }: ResultadoProps): ReactNode {
   if (consulta.isPending) {
     return <CircularProgress aria-label="Carregando ferramentas" sx={{ alignSelf: 'center' }} />;
   }
@@ -106,7 +96,6 @@ function ResultadoDaConsulta({
       ferramentas={consulta.data.recursos.filter((ferramenta) => contemTexto(ferramenta, texto))}
       skills={skills}
       temFiltro={filtro.trim() !== ''}
-      podeEditar={podeEditar}
       onAbrir={onAbrir}
     />
   );
@@ -137,20 +126,18 @@ function CampoDeFiltro({ filtro, onMudar }: { filtro: string; onMudar: (texto: s
 export function FerramentasPage(): ReactNode {
   const consulta = useFerramentas();
   const skills = useSkills().data?.skills ?? [];
-  const podeEditar = usePodeEditar('ferramentas.editar');
   const [filtro, setFiltro] = useState('');
   const [aberta, setAberta] = useState<Aberta>(undefined);
   useContextoDaTela({ tela: 'ferramentas' });
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <CabecalhoDaPagina podeEditar={podeEditar} onNova={() => setAberta(null)} />
+      <CabecalhoDaPagina onNova={() => setAberta(null)} />
       <CampoDeFiltro filtro={filtro} onMudar={setFiltro} />
       <ResultadoDaConsulta
         consulta={consulta}
         skills={skills}
         filtro={filtro}
-        podeEditar={podeEditar}
         onAbrir={setAberta}
       />
       {aberta !== undefined && (
@@ -158,7 +145,6 @@ export function FerramentasPage(): ReactNode {
           key={aberta?.name ?? 'nova'}
           ferramenta={aberta}
           skills={skills}
-          podeEditar={podeEditar}
           onFechar={() => setAberta(undefined)}
         />
       )}
@@ -170,11 +156,10 @@ type GruposProps = {
   ferramentas: readonly Ferramenta[];
   skills: readonly SkillResumo[];
   temFiltro: boolean;
-  podeEditar: boolean;
   onAbrir: (ferramenta: Ferramenta) => void;
 };
 
-function Grupos({ ferramentas, skills, temFiltro, podeEditar, onAbrir }: GruposProps): ReactNode {
+function Grupos({ ferramentas, skills, temFiltro, onAbrir }: GruposProps): ReactNode {
   if (ferramentas.length === 0) {
     return (
       <EmptyState
@@ -188,7 +173,6 @@ function Grupos({ ferramentas, skills, temFiltro, podeEditar, onAbrir }: GruposP
       classe={classe}
       grupo={grupo}
       skills={skills}
-      podeEditar={podeEditar}
       onAbrir={onAbrir}
     />
   ));
@@ -206,11 +190,10 @@ type GrupoProps = {
   classe: Classe;
   grupo: readonly Ferramenta[];
   skills: readonly SkillResumo[];
-  podeEditar: boolean;
   onAbrir: (ferramenta: Ferramenta) => void;
 };
 
-function GrupoDeFerramentas({ classe, grupo, skills, podeEditar, onAbrir }: GrupoProps): ReactNode {
+function GrupoDeFerramentas({ classe, grupo, skills, onAbrir }: GrupoProps): ReactNode {
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       <Typography component="h2" sx={ESTILO_DO_ROTULO_DE_SECAO}>
@@ -222,7 +205,6 @@ function GrupoDeFerramentas({ classe, grupo, skills, podeEditar, onAbrir }: Grup
             key={ferramenta.name}
             ferramenta={ferramenta}
             quantidadeDeSkills={contagemDeSkills(skills, ferramenta.name)}
-            clicavel={podeEditar}
             onAbrir={onAbrir}
           />
         ))}
@@ -250,23 +232,21 @@ function RotuloDoCartao({ tom, children }: RotuloProps): ReactNode {
   );
 }
 
-type ConteudoProps = { ferramenta: Ferramenta; quantidadeDeSkills: number; comDescricao: boolean };
+type ConteudoProps = { ferramenta: Ferramenta; quantidadeDeSkills: number };
 
-function ConteudoDoCartao({ ferramenta, quantidadeDeSkills, comDescricao }: ConteudoProps) {
+function ConteudoDoCartao({ ferramenta, quantidadeDeSkills }: ConteudoProps) {
   return (
     <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1, height: '100%' }}>
       <Typography variant="subtitle2" component="h3">
-        {tituloDe(ferramenta, comDescricao)}
+        {tituloDe(ferramenta)}
       </Typography>
-      {comDescricao && (
-        <Typography
-          variant="body2"
-          color="textSecondary"
-          sx={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-        >
-          {ferramenta.description}
-        </Typography>
-      )}
+      <Typography
+        variant="body2"
+        color="textSecondary"
+        sx={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+      >
+        {ferramenta.description}
+      </Typography>
       <Box sx={{ display: 'flex', gap: 1, mt: 0.5 }}>
         {ferramenta.write && <RotuloDoCartao tom="registra">Grava no sistema</RotuloDoCartao>}
         <RotuloDoCartao tom="neutro">{rotuloDaContagem(quantidadeDeSkills)}</RotuloDoCartao>
@@ -278,33 +258,15 @@ function ConteudoDoCartao({ ferramenta, quantidadeDeSkills, comDescricao }: Cont
 type CartaoProps = {
   ferramenta: Ferramenta;
   quantidadeDeSkills: number;
-  clicavel: boolean;
   onAbrir: (ferramenta: Ferramenta) => void;
 };
 
-function CartaoDeFerramenta({
-  ferramenta,
-  quantidadeDeSkills,
-  clicavel,
-  onAbrir,
-}: CartaoProps): ReactNode {
-  // Quem não edita não vê a descrição técnica da ferramenta.
-  const conteudo = (
-    <ConteudoDoCartao
-      ferramenta={ferramenta}
-      quantidadeDeSkills={quantidadeDeSkills}
-      comDescricao={clicavel}
-    />
-  );
+function CartaoDeFerramenta({ ferramenta, quantidadeDeSkills, onAbrir }: CartaoProps): ReactNode {
   return (
     <Card variant="outlined" sx={{ borderRadius: RAIO.painel }}>
-      {clicavel ? (
-        <CardActionArea sx={{ height: '100%' }} onClick={() => onAbrir(ferramenta)}>
-          {conteudo}
-        </CardActionArea>
-      ) : (
-        conteudo
-      )}
+      <CardActionArea sx={{ height: '100%' }} onClick={() => onAbrir(ferramenta)}>
+        <ConteudoDoCartao ferramenta={ferramenta} quantidadeDeSkills={quantidadeDeSkills} />
+      </CardActionArea>
     </Card>
   );
 }

@@ -1,7 +1,6 @@
 import { Box } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router';
-import { usePodeEditarCondominio } from '@/acesso/eu';
 import { CabecalhoDeDetalhe } from '@/app/detalhe/CabecalhoDeDetalhe';
 import { ESTILO_DO_CONTEUDO_DE_DETALHE } from '@/app/detalhe/LayoutDeDetalhe';
 import { useContextoDaTela } from '@/copiloto/useContextoDaTela';
@@ -14,7 +13,6 @@ import { type Estado, PADRAO, useEscopo, useEstado } from './contratos';
 import { OrientacoesSecao } from './OrientacoesSecao';
 
 const TITULO_DO_PADRAO = 'Conteúdo global';
-const AVISO_DO_PADRAO_TRAVADO = 'Você não tem permissão para editar o conteúdo global.';
 
 // O desenho limita a ficha a 980 px de largura, contando a moldura.
 const ESTILO_DA_FICHA = {
@@ -45,7 +43,6 @@ type PropsDoCabecalho = { id: string; estado: Estado | undefined };
 function CabecalhoDoCondominio({ id, estado }: PropsDoCabecalho): ReactNode {
   const ehPadrao = id === PADRAO;
   const escopo = useEscopo();
-  const { padraoTravado } = usePermissoesDaFicha(ehPadrao);
   const condominio = estado?.mapeamento.condominios.find(
     (c) => c.id === id && c.administradora_id === escopo,
   );
@@ -61,20 +58,12 @@ function CabecalhoDoCondominio({ id, estado }: PropsDoCabecalho): ReactNode {
       titulo={
         ehPadrao ? (escopo ? 'Conteúdo da empresa' : TITULO_DO_PADRAO) : (condominio?.nome ?? id)
       }
-      subtitulo={padraoTravado ? AVISO_DO_PADRAO_TRAVADO : administradora?.nome}
+      subtitulo={administradora?.nome}
     />
   );
 }
 
-function usePermissoesDaFicha(ehPadrao: boolean): { padraoTravado: boolean; editavel: boolean } {
-  const escopo = useEscopo();
-  const podeHabilitar = usePodeEditarCondominio('condominios.habilitar');
-  const padraoTravado = ehPadrao && escopo === null && !podeHabilitar;
-  return { padraoTravado, editavel: podeHabilitar && !padraoTravado };
-}
-
 function Ficha({ estado, id }: { estado: Estado; id: string }): ReactNode {
-  const { editavel } = usePermissoesDaFicha(id === PADRAO);
   const escopo = useEscopo();
   const condominio = estado.mapeamento.condominios.find(
     (c) => c.id === id && c.administradora_id === escopo,
@@ -84,9 +73,9 @@ function Ficha({ estado, id }: { estado: Estado; id: string }): ReactNode {
 
   return (
     <>
-      <OrientacoesSecao estado={estado} condominio={id} editavel={editavel} />
-      <AjustesSecao estado={estado} condominio={id} editavel={editavel} />
-      <ConteudoDasSkills estado={estado} condominio={id} editavel={editavel} />
+      <OrientacoesSecao estado={estado} condominio={id} editavel />
+      <AjustesSecao estado={estado} condominio={id} editavel />
+      <ConteudoDasSkills estado={estado} condominio={id} editavel />
     </>
   );
 }

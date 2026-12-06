@@ -17,9 +17,10 @@ import (
 )
 
 type Config struct {
-	ConciergeURL string
-	BackdoorURL  string
-	ConsoleURL   string
+	ConciergeURL      string
+	BackdoorURL       string
+	ConsoleURL        string
+	ConsoleDadosChave string
 }
 
 func Executar(nome, endereco string, novo func(Config) (http.Handler, error)) {
@@ -37,9 +38,10 @@ func executar(nome, endereco string, novo func(Config) (http.Handler, error)) er
 	flag.Parse()
 	env.Carregar(*dotenv)
 	handler, err := novo(Config{
-		ConciergeURL: env.Ou("CONCIERGE_URL", "http://127.0.0.1:8090"),
-		BackdoorURL:  env.Ou("BACKDOOR_URL", "http://127.0.0.1:8091"),
-		ConsoleURL:   env.Ou("CONSOLE_URL", "http://127.0.0.1:8092"),
+		ConciergeURL:      env.Ou("CONCIERGE_URL", "http://127.0.0.1:8090"),
+		BackdoorURL:       env.Ou("BACKDOOR_URL", "http://127.0.0.1:8091"),
+		ConsoleURL:        env.Ou("CONSOLE_URL", "http://127.0.0.1:8092"),
+		ConsoleDadosChave: os.Getenv("CONSOLE_DADOS_CHAVE"),
 	})
 	if err != nil {
 		return err

@@ -54,7 +54,6 @@ export function SelecaoDeInformacoes({
   );
 }
 
-/** Sem edição (gestor): texto simples, sem caixa de formulário, como o board de Só leitura. */
 function LeituraDasInformacoes({
   valor,
   informacoes,

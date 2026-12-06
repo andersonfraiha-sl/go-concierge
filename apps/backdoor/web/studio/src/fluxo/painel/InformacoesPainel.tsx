@@ -146,7 +146,6 @@ function OpcoesDaInformacao({ opcoes, editavel, onMudar }: OpcoesProps): ReactNo
   );
 }
 
-/** Sem edição (gestor): texto simples, sem caixa de formulário. */
 function LeituraDaInformacao({ info, tipo }: { info: Informacao; tipo: string }): ReactNode {
   return (
     <>

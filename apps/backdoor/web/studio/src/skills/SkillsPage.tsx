@@ -2,7 +2,6 @@ import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, CircularProgress, Typography } from '@mui/material';
 import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { usePodeEditar } from '@/acesso/eu';
 import { useArvore } from '@/avancado/contratos';
 import { PecaAoCopiloto } from '@/copiloto/PecaAoCopiloto';
 import { useContextoDaTela } from '@/copiloto/useContextoDaTela';
@@ -19,8 +18,6 @@ import { SkillCard } from './SkillCard';
 const FRASE_VAZIA =
   'Uma skill é algo que o concierge sabe fazer pelo morador, como reservar o salão ou mandar a 2ª via do boleto.';
 
-const SEM_PROBLEMAS: ReadonlyMap<string, Problemas> = new Map();
-
 type AbrirDialogo = (dialogo: Dialogo) => void;
 
 export function SkillsPage(): ReactNode {
@@ -36,7 +33,6 @@ export function SkillsPage(): ReactNode {
 }
 
 function CabecalhoDaPagina({ onNova }: { onNova: () => void }): ReactNode {
-  const podeCriar = usePodeEditar('skills.criar');
   return (
     <Box
       sx={{
@@ -55,28 +51,22 @@ function CabecalhoDaPagina({ onNova }: { onNova: () => void }): ReactNode {
           passo.
         </Typography>
       </Box>
-      {podeCriar && (
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={onNova}
-          sx={{ height: 42, px: 3, borderRadius: RAIO.menu, fontWeight: PESOS.semi }}
-        >
-          Nova skill
-        </Button>
-      )}
+      <Button
+        variant="contained"
+        startIcon={<AddIcon />}
+        onClick={onNova}
+        sx={{ height: 42, px: 3, borderRadius: RAIO.menu, fontWeight: PESOS.semi }}
+      >
+        Nova skill
+      </Button>
     </Box>
   );
 }
 
 function useProblemasDasSkills() {
-  const podeVerProblemas = usePodeEditar('skills.editar_fluxo');
-  const arvore = useArvore({ enabled: podeVerProblemas });
-  const problemas = useMemo(
-    () => (podeVerProblemas ? problemasPorCaminho(arvore.data ?? []) : SEM_PROBLEMAS),
-    [podeVerProblemas, arvore.data],
-  );
-  return { podeVerProblemas, arvore, problemas };
+  const arvore = useArvore();
+  const problemas = useMemo(() => problemasPorCaminho(arvore.data ?? []), [arvore.data]);
+  return { arvore, problemas };
 }
 
 function EstadoDasSkills({ onDialogo }: { onDialogo: AbrirDialogo }): ReactNode {
@@ -100,7 +90,7 @@ function EstadoDasSkills({ onDialogo }: { onDialogo: AbrirDialogo }): ReactNode 
 
 type PropsDasEncontradas = Pick<
   ComponentProps<typeof NumerosDasSkills>,
-  'skills' | 'problemas' | 'podeVerProblemas' | 'arvore'
+  'skills' | 'problemas' | 'arvore'
 > & { onDialogo: AbrirDialogo };
 
 function SkillsEncontradas({ onDialogo, ...numeros }: PropsDasEncontradas): ReactNode {
@@ -150,16 +140,14 @@ type PropsDoCartao = {
 
 function CartaoDaSkill({ skill, variante, problemas, onDialogo }: PropsDoCartao): ReactNode {
   const navegar = useNavigate();
-  const podeCriar = usePodeEditar('skills.criar');
-  const podeExcluir = usePodeEditar('skills.excluir');
   return (
     <SkillCard
       skill={skill}
       variante={variante}
       problemas={problemas}
       onAbrir={() => void navegar(caminhoDoEditor(skill.nome))}
-      {...(podeCriar && { onDuplicar: () => onDialogo({ tipo: 'duplicar', origem: skill }) })}
-      {...(podeExcluir && { onExcluir: () => onDialogo({ tipo: 'excluir', skill }) })}
+      onDuplicar={() => onDialogo({ tipo: 'duplicar', origem: skill })}
+      onExcluir={() => onDialogo({ tipo: 'excluir', skill })}
     />
   );
 }

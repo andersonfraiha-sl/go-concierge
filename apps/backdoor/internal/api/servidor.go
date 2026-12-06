@@ -8,7 +8,7 @@ import (
 )
 
 func Novo(cfg httpapp.Config) (http.Handler, error) {
-	proxy, err := httpapp.NovoProxy(cfg.ConciergeURL)
+	proxy, err := httpapp.NovoProxy(cfg.ConciergeURL, cfg.ConsoleDadosChave)
 	if err != nil {
 		return nil, err
 	}

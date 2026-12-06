@@ -1,7 +1,6 @@
 import { Box, Button, MenuItem, TextField, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { usePodeEditar } from '@/acesso/eu';
 import { AbasEmFaixa } from '@/app/detalhe/CabecalhoDeDetalhe';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { useSkills } from '@/skills/contratos';
@@ -14,14 +13,14 @@ import { ImportarExportarAba } from './ImportarExportarAba';
 import { OrquestracaoAba } from './OrquestracaoAba';
 import { ProjecaoAba } from './ProjecaoAba';
 
-type Contexto = { no: NoDaArvore; editar: boolean };
+type Contexto = { no: NoDaArvore };
 
 type Aba = {
   id: string;
   rotulo: string;
   /** Abas que falam de um item só mostram o seletor de item. */
   porItem: boolean;
-  desenhar: (contexto: Contexto | null, editar: boolean) => ReactNode;
+  desenhar: (contexto: Contexto | null) => ReactNode;
 };
 
 const ABAS: readonly Aba[] = [
@@ -47,13 +46,13 @@ const ABAS: readonly Aba[] = [
     id: 'orquestracao',
     rotulo: 'Orquestração',
     porItem: false,
-    desenhar: (_, editar) => <OrquestracaoAba editar={editar} />,
+    desenhar: () => <OrquestracaoAba />,
   },
   {
     id: 'ajustes',
     rotulo: 'Ajustes por condomínio (técnico)',
     porItem: false,
-    desenhar: (_, editar) => <AjustesTecnicosAba editar={editar} />,
+    desenhar: () => <AjustesTecnicosAba />,
   },
   {
     id: 'importar',
@@ -76,7 +75,6 @@ function useNoEscolhido(nos: NoDaArvore[], escolhido: string | null): NoDaArvore
 
 export function AvancadoPage(): ReactNode {
   const [params, setParams] = useSearchParams();
-  const editar = usePodeEditar('studio.avancado');
   const arvore = useArvore();
   const nos = arvore.data ?? [];
   const noAtual = useNoEscolhido(nos, params.get('item'));
@@ -110,7 +108,7 @@ export function AvancadoPage(): ReactNode {
             <EstadoDaLista arvore={arvore} semItem={!noAtual} />
           </>
         )}
-        {aba.desenhar(noAtual ? { no: noAtual, editar } : null, editar)}
+        {aba.desenhar(noAtual ? { no: noAtual } : null)}
       </Box>
     </Box>
   );
@@ -119,7 +117,6 @@ export function AvancadoPage(): ReactNode {
 // No conteúdo da tela de lista a faixa não tem fundo nem recuo próprio: herda a moldura.
 const ABAS_NO_CONTEUDO = { px: 0, bgcolor: 'transparent', mt: -1 } as const;
 
-/** Título da seção, como nas outras telas do menu; serve também ao acesso negado e ao erro. */
 export function CabecalhoDoAvancado(): ReactNode {
   return (
     <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 3 }}>
@@ -128,7 +125,7 @@ export function CabecalhoDoAvancado(): ReactNode {
           Avançado
         </Typography>
         <Typography variant="subtitle1" sx={{ color: 'text.secondary', fontWeight: PESOS.regular }}>
-          Arquivos e configurações internas, só para quem constrói skills.
+          Arquivos e configurações internas do catálogo.
         </Typography>
       </Box>
       <AvisoDeAlcance />

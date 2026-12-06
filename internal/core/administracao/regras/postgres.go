@@ -65,6 +65,11 @@ func validarIdentidadeDaRegra(r RegraGravada) ([]int, error) {
 	return condos, nil
 }
 
+func ValidarIdentidadeDaRegra(r RegraGravada) error {
+	_, err := validarIdentidadeDaRegra(r)
+	return err
+}
+
 func (p *Postgres) SalvarVarias(ctx context.Context, rs []RegraGravada, versions []int) ([]RegraGravada, error) {
 	if len(rs) != len(versions) {
 		return nil, fmt.Errorf("quantidade de versões incompatível")

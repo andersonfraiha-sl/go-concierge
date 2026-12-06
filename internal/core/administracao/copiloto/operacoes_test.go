@@ -12,39 +12,28 @@ import (
 	okf "go-concierge/internal/core/catalogo/arquivos"
 )
 
-// permissoesDoGestor espelha o papel gestor_administradora de acesso.PapeisIniciais.
-var permissoesDoGestor = []string{
-	"skills.ler", "conversas.ver", "conversas.atender", "pedidos.ver", "memoria.ver",
-	"condominios.habilitar", "skills.editar_textos", "pedidos.editar", "memoria.esquecer",
-}
-
-var todasAsPermissoes = []string{
-	"skills.editar_textos", "skills.editar_fluxo", "skills.criar", "skills.excluir",
-	"condominios.habilitar", "studio.avancado",
-}
-
 func ptr[T any](v T) *T { return &v }
 
-func TestPermissaoDeCadaOperacao(t *testing.T) {
+func TestTipoConhecido(t *testing.T) {
 	casos := []struct {
 		tipo TipoDeOperacao
-		quer string
+		quer bool
 	}{
-		{PreencherTextos, "skills.editar_textos"},
-		{TrocarFluxo, "skills.editar_fluxo"},
-		{CriarSkill, "skills.criar"},
-		{ExcluirSkill, "skills.excluir"},
-		{HabilitarSkill, ""},
-		{Orientar, "condominios.habilitar"},
-		{Ajustar, "condominios.habilitar"},
-		{EditarPersona, "skills.editar_textos"},
-		{EditarArquivo, "studio.avancado"},
-		{TipoDeOperacao("inventada"), ""},
+		{PreencherTextos, true},
+		{TrocarFluxo, true},
+		{CriarSkill, true},
+		{ExcluirSkill, true},
+		{HabilitarSkill, false},
+		{Orientar, true},
+		{Ajustar, true},
+		{EditarPersona, true},
+		{EditarArquivo, true},
+		{TipoDeOperacao("inventada"), false},
 	}
 	for _, c := range casos {
 		t.Run(string(c.tipo), func(t *testing.T) {
-			if got := PermissaoDe(c.tipo); got != c.quer {
-				t.Errorf("PermissaoDe(%q) = %q, quer %q", c.tipo, got, c.quer)
+			if got := TipoConhecido(c.tipo); got != c.quer {
+				t.Errorf("TipoConhecido(%q) = %v, quer %v", c.tipo, got, c.quer)
 			}
 		})
 	}
@@ -87,8 +76,7 @@ func fluxoValido() *okf.Fluxo {
 	return &okf.Fluxo{Blocos: []okf.Bloco{{ID: "b1", Tipo: okf.BlocoResponder, Texto: "Pronto."}}}
 }
 
-func TestFiltrarPorPermissaoEEscopo(t *testing.T) {
-	gestor := Quem{Permissoes: permissoesDoGestor, Administradora: "adm-exemplo"}
+func TestFiltrarPorTelaECondominio(t *testing.T) {
 	dele := func(id string) bool { return id == "c-dele" }
 	casos := []struct {
 		nome   string
@@ -100,12 +88,12 @@ func TestFiltrarPorPermissaoEEscopo(t *testing.T) {
 			Operacao{Tipo: HabilitarSkill, Skill: "boleto", Condominio: "c-dele", Habilitado: ptr(true)}, motivoIndisponivel},
 		{"habilita em condominio de outra administradora", Contexto{Tela: TelaCondominios},
 			Operacao{Tipo: HabilitarSkill, Skill: "boleto", Condominio: "c-outra", Habilitado: ptr(true)}, motivoIndisponivel},
-		{"troca fluxo sem permissao", Contexto{Tela: TelaFluxo, Skill: "boleto"},
-			Operacao{Tipo: TrocarFluxo, Skill: "boleto", Fluxo: fluxoValido()}, motivoSemPermissao},
-		{"edita arquivo sem permissao", Contexto{Tela: TelaAvancado},
-			Operacao{Tipo: EditarArquivo, Caminho: "persona.md", Conteudo: ptr("x")}, motivoSemPermissao},
-		{"preenche textos do catalogo sendo da administradora", Contexto{Tela: TelaSkill, Skill: "boleto"},
-			Operacao{Tipo: PreencherTextos, Skill: "boleto", Textos: &TextosParciais{Resumo: ptr("r")}}, motivoSoSuperlogica},
+		{"troca fluxo", Contexto{Tela: TelaFluxo, Skill: "boleto"},
+			Operacao{Tipo: TrocarFluxo, Skill: "boleto", Fluxo: fluxoValido()}, ""},
+		{"edita arquivo", Contexto{Tela: TelaAvancado},
+			Operacao{Tipo: EditarArquivo, Caminho: "persona.md", Conteudo: ptr("x")}, ""},
+		{"preenche textos do catalogo", Contexto{Tela: TelaSkill, Skill: "boleto"},
+			Operacao{Tipo: PreencherTextos, Skill: "boleto", Textos: &TextosParciais{Resumo: ptr("r")}}, ""},
 		{"orienta outro condominio na ficha aberta", Contexto{Tela: TelaCondominio, Condominio: "c-dele"},
 			Operacao{Tipo: Orientar, Condominio: "c-dele-2", Texto: "t"}, motivoForaDoEscopo},
 		{"orienta a ficha aberta", Contexto{Tela: TelaCondominio, Condominio: "c-dele"},
@@ -115,7 +103,7 @@ func TestFiltrarPorPermissaoEEscopo(t *testing.T) {
 	}
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
-			aceitas, recusas := Filtrar([]Operacao{c.op}, c.ctx, gestor, dele)
+			aceitas, recusas := Filtrar([]Operacao{c.op}, c.ctx, dele)
 			if c.motivo == "" {
 				if len(aceitas) != 1 || len(recusas) != 0 {
 					t.Fatalf("quer aceita, veio aceitas=%v recusas=%v", aceitas, recusas)
@@ -130,29 +118,11 @@ func TestFiltrarPorPermissaoEEscopo(t *testing.T) {
 	}
 }
 
-func TestFiltrarArquivoDoAvancadoSoParaSuperlogica(t *testing.T) {
+func TestFiltrarArquivoDoAvancadoSemPermissaoDeUsuario(t *testing.T) {
 	op := Operacao{Tipo: EditarArquivo, Caminho: "persona.md", Conteudo: ptr("x")}
-	casos := []struct {
-		nome   string
-		quem   Quem
-		motivo string
-	}{
-		{"gestor com avancado", Quem{Permissoes: append(slices.Clone(permissoesDoGestor), "studio.avancado"), Administradora: "adm-exemplo"}, motivoSoSuperlogica},
-		{"superlogica", Quem{Permissoes: todasAsPermissoes}, ""},
-	}
-	for _, c := range casos {
-		t.Run(c.nome, func(t *testing.T) {
-			aceitas, recusas := Filtrar([]Operacao{op}, Contexto{Tela: TelaAvancado}, c.quem, nil)
-			if c.motivo == "" {
-				if len(aceitas) != 1 || len(recusas) != 0 {
-					t.Fatalf("quer aceita, veio aceitas=%v recusas=%v", aceitas, recusas)
-				}
-				return
-			}
-			if quer := []Recusa{{Indice: 0, Motivo: c.motivo}}; len(aceitas) != 0 || !reflect.DeepEqual(recusas, quer) {
-				t.Fatalf("quer recusa %q, veio aceitas=%v recusas=%v", c.motivo, aceitas, recusas)
-			}
-		})
+	aceitas, recusas := Filtrar([]Operacao{op}, Contexto{Tela: TelaAvancado}, nil)
+	if len(aceitas) != 1 || len(recusas) != 0 {
+		t.Fatalf("quer aceita, veio aceitas=%v recusas=%v", aceitas, recusas)
 	}
 }
 
@@ -216,25 +186,23 @@ func TestTipoSemRegraEhRecusado(t *testing.T) {
 }
 
 func TestFiltrarCatalogoParaSuperlogica(t *testing.T) {
-	superlogica := Quem{Permissoes: todasAsPermissoes}
 	ops := []Operacao{
 		{Tipo: TrocarFluxo, Skill: "boleto", Fluxo: fluxoValido()},
 		{Tipo: PreencherTextos, Skill: "boleto", Textos: &TextosParciais{Titulo: ptr("Boleto")}},
 	}
-	aceitas, recusas := Filtrar(ops, Contexto{Tela: TelaFluxo, Skill: "boleto"}, superlogica, func(string) bool { return true })
+	aceitas, recusas := Filtrar(ops, Contexto{Tela: TelaFluxo, Skill: "boleto"}, func(string) bool { return true })
 	if len(aceitas) != 2 || len(recusas) != 0 {
 		t.Fatalf("aceitas=%v recusas=%v", aceitas, recusas)
 	}
 }
 
 func TestFiltrarForaDaTela(t *testing.T) {
-	superlogica := Quem{Permissoes: todasAsPermissoes}
 	ops := []Operacao{
 		{Tipo: CriarSkill, Titulo: "Nova"},
 		{Tipo: PreencherTextos, Skill: "boleto", Textos: &TextosParciais{Titulo: ptr("Boleto")}},
 		{Tipo: EditarArquivo, Caminho: "persona.md", Conteudo: ptr("x")},
 	}
-	aceitas, recusas := Filtrar(ops, Contexto{Tela: TelaSkill, Skill: "boleto"}, superlogica, func(string) bool { return true })
+	aceitas, recusas := Filtrar(ops, Contexto{Tela: TelaSkill, Skill: "boleto"}, func(string) bool { return true })
 	if len(aceitas) != 1 || aceitas[0].Tipo != PreencherTextos {
 		t.Errorf("aceitas = %v, quer só preencher_textos", aceitas)
 	}
@@ -245,7 +213,7 @@ func TestFiltrarForaDaTela(t *testing.T) {
 }
 
 func TestFiltrarNaFerramentasRecusaTudo(t *testing.T) {
-	aceitas, recusas := Filtrar([]Operacao{{Tipo: CriarSkill, Titulo: "x"}}, Contexto{Tela: TelaFerramentas}, Quem{Permissoes: todasAsPermissoes}, func(string) bool { return true })
+	aceitas, recusas := Filtrar([]Operacao{{Tipo: CriarSkill, Titulo: "x"}}, Contexto{Tela: TelaFerramentas}, func(string) bool { return true })
 	if len(aceitas) != 0 || len(recusas) != 1 {
 		t.Errorf("aceitas=%v recusas=%v", aceitas, recusas)
 	}

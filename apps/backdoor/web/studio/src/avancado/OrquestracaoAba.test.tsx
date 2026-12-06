@@ -14,7 +14,7 @@ const orquestracao = {
 describe('OrquestracaoAba', () => {
   it('showsHelpForEachLimit', async () => {
     responderCom({ 'GET /api/admin/orquestracao': () => json(orquestracao) });
-    renderComProvedores(<OrquestracaoAba editar={true} />);
+    renderComProvedores(<OrquestracaoAba />);
     expect(
       await screen.findByText(
         'Abaixo disso, o item vira pergunta de confirmação ao morador antes de executar (0,5 a 1).',
@@ -32,7 +32,7 @@ describe('OrquestracaoAba', () => {
 
   it('showsWhenToUseEachMode', async () => {
     responderCom({ 'GET /api/admin/orquestracao': () => json(orquestracao) });
-    renderComProvedores(<OrquestracaoAba editar={true} />);
+    renderComProvedores(<OrquestracaoAba />);
     expect(await screen.findByText('Quando: Pedidos de um item só.')).toBeInTheDocument();
     expect(
       screen.getByText('Quando: Mensagens com vários pedidos; menos idas e vindas.'),

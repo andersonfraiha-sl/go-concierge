@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"go-concierge/internal/acesso"
 	administracaollm "go-concierge/internal/core/administracao/llm"
 	okf "go-concierge/internal/core/catalogo/arquivos"
 	harness "go-concierge/internal/harness/agentes"
@@ -27,14 +26,13 @@ import (
 // (renomear administradora) e /backdoor/payloads (definições livres por recurso).
 
 func (s *servidor) rotasAdmin(mux *http.ServeMux) {
-	mux.Handle("GET /api/admin/orquestracao", s.protegidaEmAlgum(acesso.StudioAvancado, s.comCatalogo((*servidor).adminOrquestracao)))
-	mux.Handle("PUT /api/admin/orquestracao", s.protegida(acesso.StudioAvancado, alvoSuperlogica, s.comCatalogo((*servidor).adminSalvarOrquestracao)))
-	// a resposta já vem recortada às administradoras visíveis ao usuário
-	mux.Handle("GET /api/admin/estado", s.protegidaEmAlgum(acesso.SkillsLer, s.comCatalogo((*servidor).adminEstado)))
-	mux.Handle("PUT /api/admin/orientacao", s.protegida(acesso.CondominiosHabilitar, alvoCondominioDoCorpo, s.adminOrientacao))
-	mux.Handle("PUT /api/admin/ajustes", s.protegida(acesso.CondominiosHabilitar, alvoCondominioDoCorpo, s.adminAjustes))
-	mux.Handle("POST /api/admin/sugerir-payload", s.protegida(acesso.CondominiosHabilitar, alvoCondominioDoCorpo, s.comCatalogo((*servidor).adminSugerirPayload)))
-	mux.Handle("PUT /api/admin/payload", s.protegida(acesso.FerramentasEditar, alvoCondominioDoCorpo, s.adminPayload))
+	mux.HandleFunc("GET /api/admin/orquestracao", s.comCatalogo((*servidor).adminOrquestracao))
+	mux.HandleFunc("PUT /api/admin/orquestracao", s.comCatalogo((*servidor).adminSalvarOrquestracao))
+	mux.HandleFunc("GET /api/admin/estado", s.comCatalogo((*servidor).adminEstado))
+	mux.HandleFunc("PUT /api/admin/orientacao", s.validarAlvoAdministrativo(s.adminOrientacao))
+	mux.HandleFunc("PUT /api/admin/ajustes", s.validarAlvoAdministrativo(s.adminAjustes))
+	mux.HandleFunc("POST /api/admin/sugerir-payload", s.validarAlvoAdministrativo(s.comCatalogo((*servidor).adminSugerirPayload)))
+	mux.HandleFunc("PUT /api/admin/payload", s.validarAlvoAdministrativo(s.adminPayload))
 }
 
 // casoDeUso é como o Admin vê um subagente do concierge.
@@ -117,46 +115,43 @@ func (s *servidor) adminEstado(w http.ResponseWriter, r *http.Request) {
 		s.responderErroInterno(w, r, "ler mapeamento", err)
 		return
 	}
-	// RLS: cada um vê só as administradoras que pode ler (a Superlógica, todas); quem só tem
-	// condomínios atribuídos vê esses condomínios.
-	m, visiveis, err := visaoDoEstado(r, m)
+	company, err := s.recorteDeDados(r)
 	if err != nil {
 		responderErroDeAlvo(w, r, err)
 		return
 	}
+	visiveis := m.Administradoras
+	m = m.Visao(company)
+	if s.implantacao.AdministradoraFixa != "" {
+		visiveis = m.Administradoras
+	}
+	var condo *int
+	if raw := r.URL.Query().Get("condo_id"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			writeErr(w, 400, errors.New("condo_id deve ser inteiro"))
+			return
+		}
+		if company == "" {
+			responderErroDeAlvo(w, r, erroDeAlvo{http.StatusBadRequest, "COMPANY_ID_OBRIGATORIO", "informe company_id"})
+			return
+		}
+		c, encontrado := m.Condominio(strconv.Itoa(n))
+		if !encontrado || c.Administradora != company {
+			writeErr(w, http.StatusNotFound, errors.New("condomínio não encontrado"))
+			return
+		}
+		condo = &n
+	}
 	if repo, ok := s.admin.(interface {
 		ConteudoConfigurado(context.Context, string, *int) (admin.Mapeamento, error)
 	}); ok {
-		company, err := empresaDaConsulta(r)
+		conteudo, err := repo.ConteudoConfigurado(r.Context(), company, condo)
 		if err != nil {
-			responderErroDeAlvo(w, r, err)
+			s.responderErroInterno(w, r, "ler conteúdo configurado", err)
 			return
 		}
-		var condo *int
-		if raw := r.URL.Query().Get("condo_id"); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil {
-				writeErr(w, 400, errors.New("condo_id deve ser inteiro"))
-				return
-			}
-			condo = &n
-		}
-		id := "*"
-		if condo != nil {
-			id = strconv.Itoa(*condo)
-		}
-		if company != "" || permitidoAqui(r, acesso.SkillsLer, escopoSuperlogica) {
-			if !permitidoAqui(r, acesso.SkillsLer, escopoCondominio(company, id)) {
-				responderSemPermissao(w)
-				return
-			}
-			conteudo, err := repo.ConteudoConfigurado(r.Context(), company, condo)
-			if err != nil {
-				s.responderErroInterno(w, r, "ler conteúdo configurado", err)
-				return
-			}
-			m.Payloads, m.Orientacoes = conteudo.Payloads, conteudo.Orientacoes
-		}
+		m.Payloads, m.Orientacoes = conteudo.Payloads, conteudo.Orientacoes
 	}
 	casos, err := s.casosDeUso()
 	if err != nil {
@@ -304,14 +299,14 @@ func (s *servidor) responderErroAdmin(w http.ResponseWriter, r *http.Request, er
 
 // escrever lê o mapeamento atual, decide o recorte da resposta ANTES de gravar (o que pode
 // falhar falha sem efeito), aplica a escrita e devolve o mapeamento recortado ao que o
-// usuário pode ler: uma escrita gravada nunca responde erro.
+// recorte solicitado: uma escrita gravada nunca responde erro.
 func (s *servidor) escrever(w http.ResponseWriter, r *http.Request, status int, escrita func(atual admin.Mapeamento) (admin.Mapeamento, error)) {
 	atual, err := s.admin.Ler(r.Context())
 	if err != nil {
 		s.responderErroInterno(w, r, "ler mapeamento", err)
 		return
 	}
-	recorte, err := recorteDoUsuario(r, atual.Administradoras)
+	recorte, err := s.recorteDeDados(r)
 	if err != nil {
 		responderErroDeAlvo(w, r, err)
 		return
@@ -325,7 +320,10 @@ func (s *servidor) escrever(w http.ResponseWriter, r *http.Request, status int, 
 		s.responderErroAdmin(w, r, err)
 		return
 	}
-	v, visiveis := visaoPara(r, m, recorte)
+	v, visiveis := m.Visao(recorte), m.Administradoras
+	if s.implantacao.AdministradoraFixa != "" {
+		visiveis = v.Administradoras
+	}
 	writeJSON(w, status, map[string]any{"mapeamento": v, "administradoras": visiveis})
 }
 

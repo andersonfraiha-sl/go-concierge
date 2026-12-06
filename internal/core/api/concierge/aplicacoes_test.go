@@ -46,7 +46,6 @@ func TestConsoleSeparadoProcessaConversa(t *testing.T) {
 		t.Fatalf("compilar Console: %v\n%s", err, out)
 	}
 	amb := novoAmbienteRotas(t)
-	amb.s.autenticador = autenticadorDev{padrao: "admin"}
 	canal := canais.Canal{ID: uuid.New(), CompanyID: "adm-a", Habilitado: true, Agente: "agentes/concierge", Modo: "INHERIT"}
 	amb.s.atende.Canais = canalConsoleTeste{canal: canal}
 	amb.s.atende.Mapeamento = nil

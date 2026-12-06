@@ -13,15 +13,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/administracao/regras"
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/fixos"
 )
-
-// API das regras dos ganchos. Editar é só da Superlógica (ganchos.editar); o histórico de
-// uma versão vale no escopo do alvo daquela versão; importar numa implantação dedicada
-// (ADMINISTRADORA_ID) pede studio.avancado na administradora fixa.
 
 const (
 	limiteCorpoRegra  = 64 << 10
@@ -31,25 +26,15 @@ const (
 )
 
 func (s *servidor) rotasGanchos(mux *http.ServeMux) {
-	editar := func(h http.HandlerFunc) http.Handler { return s.protegida(acesso.GanchosEditar, alvoSuperlogica, h) }
-	mux.Handle("GET /api/ganchos/fixos", editar(s.ganchosFixos))
-	mux.Handle("GET /api/ganchos/regras", editar(s.ganchosListar))
-	mux.Handle("GET /api/ganchos/regras/{id}", editar(s.ganchosLer))
-	mux.Handle("POST /api/ganchos/regras", editar(s.comCatalogo((*servidor).ganchosCriar)))
-	mux.Handle("PUT /api/ganchos/regras/{id}", editar(s.comCatalogo((*servidor).ganchosAlterar)))
-	mux.Handle("GET /api/ganchos/regras/{id}/versoes/{versao}", s.autenticado(http.HandlerFunc(s.ganchosVersao)))
-	mux.Handle("GET /api/ganchos/regras/exportar", editar(s.ganchosExportar))
-	mux.Handle("POST /api/ganchos/regras/importar", s.importarProtegido())
-	mux.Handle("GET /api/ganchos/historico", s.protegidaEmAlgum(acesso.GanchosHistorico, s.ganchosHistorico))
-}
-
-func (s *servidor) importarProtegido() http.Handler {
-	fixa := s.implantacao.AdministradoraFixa
-	if fixa == "" {
-		return s.protegida(acesso.GanchosEditar, alvoSuperlogica, s.comCatalogo((*servidor).ganchosImportar))
-	}
-	alvo := func(*http.Request) (acesso.Escopo, error) { return escopoAdministradora(fixa), nil }
-	return s.protegida(acesso.StudioAvancado, alvo, s.comCatalogo((*servidor).ganchosImportar))
+	mux.HandleFunc("GET /api/ganchos/fixos", s.ganchosFixos)
+	mux.HandleFunc("GET /api/ganchos/regras", s.ganchosListar)
+	mux.HandleFunc("GET /api/ganchos/regras/{id}", s.ganchosLer)
+	mux.HandleFunc("POST /api/ganchos/regras", s.comCatalogo((*servidor).ganchosCriar))
+	mux.HandleFunc("PUT /api/ganchos/regras/{id}", s.comCatalogo((*servidor).ganchosAlterar))
+	mux.HandleFunc("GET /api/ganchos/regras/{id}/versoes/{versao}", s.ganchosVersao)
+	mux.HandleFunc("GET /api/ganchos/regras/exportar", s.ganchosExportar)
+	mux.HandleFunc("POST /api/ganchos/regras/importar", s.comCatalogo((*servidor).ganchosImportar))
+	mux.HandleFunc("GET /api/ganchos/historico", s.ganchosHistorico)
 }
 
 // ---- respostas ---------------------------------------------------------------
@@ -115,11 +100,6 @@ func lerCorpoBruto(w http.ResponseWriter, r *http.Request, limite int64, codigoG
 	return raw, nil
 }
 
-func usuarioDe(r *http.Request) string {
-	a, _ := acessoDe(r.Context())
-	return a.UsuarioID
-}
-
 // ---- visão das regras --------------------------------------------------------
 
 type regraVisao struct {
@@ -183,7 +163,12 @@ func (s *servidor) ganchosListar(w http.ResponseWriter, r *http.Request) {
 		s.responderGanchos(w, r, "listar regras", err)
 		return
 	}
-	disparos, err := s.consultas.Disparos(r.Context(), time.Now().Add(-janelaDosDisparos), idsDe(pagina))
+	company, err := administradoraPedida(r, s.implantacao)
+	if err != nil {
+		responderErroDeAlvo(w, r, err)
+		return
+	}
+	disparos, err := s.consultas.DisparosDaEmpresa(r.Context(), company, time.Now().Add(-janelaDosDisparos), idsDe(pagina))
 	if err != nil {
 		s.responderGanchos(w, r, "contar disparos", err)
 		return
@@ -226,21 +211,10 @@ func idsDe(rs []regras.RegraGravada) []string {
 	return ids
 }
 
-// ganchosVersao devolve uma versão gravada a quem tem ganchos.editar ou ganchos.historico no
-// alvo daquela versão (o da definição gravada, não o atual da regra).
 func (s *servidor) ganchosVersao(w http.ResponseWriter, r *http.Request) {
-	a, _ := acessoDe(r.Context())
-	if !acesso.PermitidoEmAlgum(a, acesso.GanchosEditar) && !acesso.PermitidoEmAlgum(a, acesso.GanchosHistorico) {
-		responderSemPermissao(w)
-		return
-	}
-	v, regra, err := s.lerVersao(r)
+	v, _, err := s.lerVersao(r)
 	if err != nil {
 		s.responderGanchos(w, r, "ler versão da regra", err)
-		return
-	}
-	if !podeVerAlvo(r, s.escoposDoAlvo(regra.Alvo)) {
-		responderSemPermissao(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -265,33 +239,6 @@ func (s *servidor) lerVersao(r *http.Request) (regras.VersaoGravada, regras.Regr
 	return v, regra, nil
 }
 
-// podeVerAlvo exige ganchos.editar ou ganchos.historico em cada escopo do alvo.
-func podeVerAlvo(r *http.Request, escopos []acesso.Escopo) bool {
-	return !slices.ContainsFunc(escopos, func(e acesso.Escopo) bool {
-		return !permitidoAqui(r, acesso.GanchosEditar, e) && !permitidoAqui(r, acesso.GanchosHistorico, e)
-	})
-}
-
-// escoposDoAlvo: cada condomínio do alvo, ou a administradora, ou, no alvo de todos, a
-// Superlógica. Numa implantação dedicada o alvo de todos só alcança a administradora fixa
-// (a importação aceita regra global ali), então vale o escopo dela.
-func (s *servidor) escoposDoAlvo(alvo regras.Alvo) []acesso.Escopo {
-	if len(alvo.Condominios) > 0 {
-		escopos := make([]acesso.Escopo, len(alvo.Condominios))
-		for i, c := range alvo.Condominios {
-			escopos[i] = escopoCondominio(alvo.Administradora, c)
-		}
-		return escopos
-	}
-	if alvo.Administradora != "" {
-		return []acesso.Escopo{escopoAdministradora(alvo.Administradora)}
-	}
-	if fixa := s.implantacao.AdministradoraFixa; fixa != "" {
-		return []acesso.Escopo{escopoAdministradora(fixa)}
-	}
-	return []acesso.Escopo{escopoSuperlogica}
-}
-
 // ---- gravação ----------------------------------------------------------------
 
 func (s *servidor) ganchosCriar(w http.ResponseWriter, r *http.Request) {
@@ -301,7 +248,7 @@ func (s *servidor) ganchosCriar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	regra.ID = "" // regra nova ganha id do banco
-	salva, err := s.gravarRegra(r.Context(), regra, definicao, 0, usuarioDe(r))
+	salva, err := s.gravarRegra(r.Context(), regra, definicao, 0, "")
 	if err != nil {
 		s.responderGanchos(w, r, "criar regra", err)
 		return
@@ -320,7 +267,7 @@ func (s *servidor) ganchosAlterar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	regra.ID = r.PathValue("id")
-	salva, err := s.gravarRegra(r.Context(), regra, definicao, regra.Versao, usuarioDe(r))
+	salva, err := s.gravarRegra(r.Context(), regra, definicao, regra.Versao, "")
 	if err != nil {
 		s.responderGanchos(w, r, "alterar regra", err)
 		return

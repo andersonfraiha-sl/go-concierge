@@ -1,6 +1,5 @@
 import { Box, Button, Typography } from '@mui/material';
 import { type ReactNode, useId, useState } from 'react';
-import { useEu } from '@/acesso/eu';
 import { useEscopo } from '@/condominios/contratos';
 import { mensagemDe } from '@/shared/api/mensagemDe';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
@@ -111,7 +110,6 @@ type RodapeProps = {
 
 function RodapeDaProposta({ proposta, situacao, onAplicar }: RodapeProps): ReactNode {
   const { aplicadas, emCurso, descartar } = useCopiloto();
-  const { data: eu } = useEu();
   const escopo = useEscopo();
   const descartarEsta = () => descartar(proposta.id);
 
@@ -122,7 +120,7 @@ function RodapeDaProposta({ proposta, situacao, onAplicar }: RodapeProps): React
       </Aviso>
     );
   }
-  if (eu && !podeAplicar(eu, proposta.operacao)) {
+  if (!podeAplicar(proposta.operacao)) {
     return (
       <Acoes>
         <Typography sx={{ flex: 1, fontSize: TIPOS.body2, color: 'text.secondary' }}>
@@ -144,8 +142,8 @@ function RodapeDaProposta({ proposta, situacao, onAplicar }: RodapeProps): React
           variant="contained"
           size="small"
           fullWidth
-          disabled={!eu || emCurso !== null}
-          onClick={() => eu && escopo !== undefined && void onAplicar(escopo)}
+          disabled={emCurso !== null}
+          onClick={() => void onAplicar(escopo)}
         >
           {rotuloDoAplicar(emCurso, proposta.id)}
         </Button>

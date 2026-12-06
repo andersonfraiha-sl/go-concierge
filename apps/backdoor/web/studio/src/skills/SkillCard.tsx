@@ -29,7 +29,7 @@ type Props = {
   onDuplicar?: () => void;
   /** Ausente quando a pessoa não pode excluir. */
   onExcluir?: () => void;
-  /** Ausente ou undefined não mostra chip: skill sem problema ou pessoa sem permissão de ver fluxo. */
+  /** Ausente ou undefined não mostra chip: skill sem problema. */
   problemas?: Problemas | undefined;
 };
 

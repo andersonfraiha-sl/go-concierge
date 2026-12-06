@@ -44,9 +44,9 @@ const RascunhoSchema = z.object({
 });
 type Rascunho = z.infer<typeof RascunhoSchema>;
 
-type Props = { no: NoDaArvore; editar: boolean };
+type Props = { no: NoDaArvore };
 
-export function IdentidadeAba({ no, editar }: Props): ReactNode {
+export function IdentidadeAba({ no }: Props): ReactNode {
   const agente = useAgente(no.caminho);
   const nome = ultimoSegmento(no.caminho);
   const textos = useTextos(nome, { enabled: no.caso });
@@ -69,7 +69,6 @@ export function IdentidadeAba({ no, editar }: Props): ReactNode {
       agente={no.caminho}
       dados={agente.data.agente}
       textos={no.caso && textos.data ? { nome, lido: textos.data } : null}
-      editar={editar}
     />
   );
 }
@@ -80,7 +79,6 @@ type FormularioProps = {
   agente: string;
   dados: { tipo: string; tipo_declarado: boolean; modelo: string };
   textos: TextosDaSkill;
-  editar: boolean;
 };
 
 const rascunhoInicial = (dados: FormularioProps['dados'], textos: TextosDaSkill): Rascunho => {
@@ -118,7 +116,7 @@ function useSalvarIdentidade(agente: string, textos: TextosDaSkill): SalvarIdent
   };
 }
 
-function Formulario({ agente, dados, textos, editar }: FormularioProps): ReactNode {
+function Formulario({ agente, dados, textos }: FormularioProps): ReactNode {
   const salvarIdentidade = useSalvarIdentidade(agente, textos);
   const { control, handleSubmit, formState } = useForm({
     resolver: zodResolver(RascunhoSchema),
@@ -131,26 +129,20 @@ function Formulario({ agente, dados, textos, editar }: FormularioProps): ReactNo
       titulo="Identidade"
       ajuda="O tipo técnico, o modelo e quem pode falar com esta skill."
       acao={
-        editar && (
-          <Button
-            variant="contained"
-            disabled={formState.isSubmitting}
-            onClick={() => void salvar()}
-          >
-            Salvar
-          </Button>
-        )
+        <Button variant="contained" disabled={formState.isSubmitting} onClick={() => void salvar()}>
+          Salvar
+        </Button>
       }
     >
-      <CamposTecnicos control={control} editar={editar} />
-      {textos && <SeletorDeVisibilidade control={control} editar={editar} />}
+      <CamposTecnicos control={control} />
+      {textos && <SeletorDeVisibilidade control={control} />}
     </SectionCard>
   );
 }
 
-type CamposProps = { control: Control<Rascunho>; editar: boolean };
+type CamposProps = { control: Control<Rascunho> };
 
-function CamposTecnicos({ control, editar }: CamposProps): ReactNode {
+function CamposTecnicos({ control }: CamposProps): ReactNode {
   return (
     <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
       <CampoTexto
@@ -159,7 +151,6 @@ function CamposTecnicos({ control, editar }: CamposProps): ReactNode {
         select
         label="Tipo"
         size="small"
-        disabled={!editar}
         sx={{ minWidth: 220 }}
       >
         {TIPOS.map((tipo) => (
@@ -173,7 +164,6 @@ function CamposTecnicos({ control, editar }: CamposProps): ReactNode {
         name="modelo"
         label="Modelo"
         size="small"
-        disabled={!editar}
         helperText="Vazio usa o modelo padrão."
         sx={{ minWidth: 260 }}
       />
@@ -181,7 +171,7 @@ function CamposTecnicos({ control, editar }: CamposProps): ReactNode {
   );
 }
 
-function SeletorDeVisibilidade({ control, editar }: CamposProps): ReactNode {
+function SeletorDeVisibilidade({ control }: CamposProps): ReactNode {
   return (
     <Controller
       control={control}
@@ -198,7 +188,6 @@ function SeletorDeVisibilidade({ control, editar }: CamposProps): ReactNode {
             <FormControlLabel
               key={visibilidade}
               value={visibilidade}
-              disabled={!editar}
               control={<Radio />}
               label={ROTULO_DA_VISIBILIDADE[visibilidade]}
             />

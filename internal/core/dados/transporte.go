@@ -47,6 +47,8 @@ type respostaTurno struct {
 type Servidor struct {
 	http       *http.Server
 	cliente    *Cliente
+	admin      *Cliente
+	integracao *Cliente
 	fim        chan struct{}
 	manutencao *Manutencao
 	saida      *CanaisDeSaida
@@ -57,28 +59,30 @@ type Cliente struct {
 	base            string
 	url             string
 	token           string
+	administrativo  bool
+	integracao      bool
 	http            *http.Client
 	regrasMu        sync.Mutex
 	aoAlterarRegras func([]regras.RegraGravada)
 }
 
 type Config struct {
-	Turno         atende.GravacaoTurno
-	Canais        canais.Repositorio
-	Sessoes       atende.SessaoStore
-	Memorias      OperacoesMemoria
-	Pedidos       OperacoesPedidos
-	Auditoria     OperacoesAuditoria
-	Acessos       *AcessosPrivados
-	Conteudo      LeitorConteudo
-	Regras        regras.FonteDoIndice
-	Manutencao    OperacoesManutencao
-	Configuracao  LeitorConfiguracao
-	Catalogo      RepositorioCatalogo
-	ContaPadrao   string
-	RecursosNexus func(context.Context) ([]conteudo.Recurso, error)
-	Administracao ConsultaAdministracao
-	Consultas     *ConsultasPostgres
+	Turno                atende.GravacaoTurno
+	Canais               canais.Repositorio
+	Sessoes              atende.SessaoStore
+	Memorias             OperacoesMemoria
+	Pedidos              OperacoesPedidos
+	Auditoria            OperacoesAuditoria
+	AdministracaoPrivada *OperacoesAdministrativas
+	Conteudo             LeitorConteudo
+	Regras               regras.FonteDoIndice
+	Manutencao           OperacoesManutencao
+	Configuracao         LeitorConfiguracao
+	Catalogo             RepositorioCatalogo
+	ContaPadrao          string
+	RecursosNexus        func(context.Context) ([]conteudo.Recurso, error)
+	Administracao        ConsultaAdministracao
+	Consultas            *ConsultasPostgres
 }
 
 func IniciarConfigurado(config Config) (*Servidor, *Cliente, *Entrada, error) {
@@ -121,26 +125,26 @@ func IniciarComDados(gravador atende.GravacaoTurno, repo canais.Repositorio, ses
 	return iniciar(Config{Turno: gravador, Canais: repo, Sessoes: sessoes, Memorias: memorias, Pedidos: storePedidos})
 }
 
-func IniciarCompleto(gravador atende.GravacaoTurno, repo canais.Repositorio, sessoes atende.SessaoStore, memorias OperacoesMemoria, pedidos OperacoesPedidos, auditoria OperacoesAuditoria, acessos ...*AcessosPrivados) (*Servidor, *Cliente, *Entrada, error) {
+func IniciarCompleto(gravador atende.GravacaoTurno, repo canais.Repositorio, sessoes atende.SessaoStore, memorias OperacoesMemoria, pedidos OperacoesPedidos, auditoria OperacoesAuditoria, acessos ...*OperacoesAdministrativas) (*Servidor, *Cliente, *Entrada, error) {
 	if repo == nil || sessoes == nil || memorias == nil || pedidos == nil || auditoria == nil {
 		return nil, nil, nil, errors.New("repositórios de dados incompletos")
 	}
-	if len(acessos) > 1 || len(acessos) == 1 && (acessos[0] == nil || acessos[0].verificador == nil || acessos[0].store == nil) {
+	if len(acessos) > 1 || len(acessos) == 1 && (acessos[0] == nil || acessos[0].verificador == nil) {
 		return nil, nil, nil, errors.New("repositório de acessos inválido")
 	}
-	var acesso *AcessosPrivados
+	var acesso *OperacoesAdministrativas
 	if len(acessos) == 1 {
 		acesso = acessos[0]
 	}
-	return iniciar(Config{Turno: gravador, Canais: repo, Sessoes: sessoes, Memorias: memorias, Pedidos: pedidos, Auditoria: auditoria, Acessos: acesso})
+	return iniciar(Config{Turno: gravador, Canais: repo, Sessoes: sessoes, Memorias: memorias, Pedidos: pedidos, Auditoria: auditoria, AdministracaoPrivada: acesso})
 }
 
 func iniciar(config Config) (*Servidor, *Cliente, *Entrada, error) {
-	if config.Acessos != nil && (config.Acessos.verificador == nil || config.Acessos.store == nil) {
+	if config.AdministracaoPrivada != nil && config.AdministracaoPrivada.verificador == nil {
 		return nil, nil, nil, errors.New("repositório de acessos inválido")
 	}
 	gravador, repo, sessoes := config.Turno, config.Canais, config.Sessoes
-	memorias, pedidos, auditoria, acessos := config.Memorias, config.Pedidos, config.Auditoria, config.Acessos
+	memorias, pedidos, auditoria, acessos := config.Memorias, config.Pedidos, config.Auditoria, config.AdministracaoPrivada
 	if gravador == nil {
 		return nil, nil, nil, errors.New("gravador de turno ausente")
 	}
@@ -149,6 +153,14 @@ func iniciar(config Config) (*Servidor, *Cliente, *Entrada, error) {
 		return nil, nil, nil, err
 	}
 	token := base64.RawURLEncoding.EncodeToString(segredo)
+	if _, err := rand.Read(segredo); err != nil {
+		return nil, nil, nil, err
+	}
+	tokenAdmin := base64.RawURLEncoding.EncodeToString(segredo)
+	if _, err := rand.Read(segredo); err != nil {
+		return nil, nil, nil, err
+	}
+	tokenIntegracao := base64.RawURLEncoding.EncodeToString(segredo)
 	if _, err := rand.Read(segredo); err != nil {
 		return nil, nil, nil, err
 	}
@@ -237,34 +249,36 @@ func iniciar(config Config) (*Servidor, *Cliente, *Entrada, error) {
 	}
 	if acessos != nil {
 		if config.Consultas != nil {
-			registrarConsultasAdministrativas(mux, config.Consultas, acessos, token)
+			registrarConsultasAdministrativas(mux, config.Consultas, acessos, tokenAdmin)
 		}
 		if regrasAdmin, ok := config.Regras.(RegrasAdministrativas); ok {
-			registrarRegrasAdministrativas(mux, regrasAdmin, acessos, token)
+			registrarRegrasAdministrativas(mux, regrasAdmin, tokenAdmin)
 		}
 		if config.Administracao != nil {
-			registrarConsultaAdministracao(mux, config.Administracao, acessos, token)
+			registrarConsultaAdministracao(mux, config.Administracao, tokenAdmin)
 			if edicao, ok := config.Administracao.(admin.Repositorio); ok {
-				registrarEdicaoAdministracao(mux, edicao, acessos, token)
+				registrarEdicaoAdministracao(mux, edicao, tokenAdmin)
 			}
 		}
 		if admin, ok := auditoria.(auditoriaAdministrativa); ok {
-			registrarAuditoriaAdmin(mux, admin, acessos, token)
+			registrarAuditoriaAdmin(mux, admin, tokenAdmin)
 		}
-		registrarAcessos(mux, acessos, token)
-		registrarContatosAdmin(mux, acessos, token)
+		registrarContatosAdmin(mux, acessos, tokenAdmin)
+		registrarContatosIntegracao(mux, acessos, tokenIntegracao)
 		if sessoes != nil {
-			registrarSessoesAdmin(mux, sessoes, acessos, token)
+			registrarSessoesAdmin(mux, sessoes, tokenAdmin)
 		}
 	}
 	transporte := &http.Transport{Proxy: nil}
 	base := "http://" + listener.Addr().String()
 	cliente := &Cliente{base: base, url: base + rotaTurno, token: token, http: &http.Client{Transport: transporte, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	admin := &Cliente{base: base, token: tokenAdmin, http: cliente.http, administrativo: true}
+	integracao := &Cliente{base: base, token: tokenIntegracao, http: cliente.http, integracao: true}
 	if config.Regras != nil {
 		config.Regras.ObservarAlteracoes(cliente.notificarRegras)
 	}
 	entrada := &Entrada{base: base, token: tokenEntrada, http: cliente.http}
-	servidor := &Servidor{http: &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}, cliente: cliente, fim: make(chan struct{})}
+	servidor := &Servidor{http: &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}, cliente: cliente, admin: admin, integracao: integracao, fim: make(chan struct{})}
 	if repo != nil {
 		servidor.saida = &CanaisDeSaida{base: base, token: tokenSaida, http: cliente.http}
 	}
@@ -282,6 +296,14 @@ func iniciar(config Config) (*Servidor, *Cliente, *Entrada, error) {
 		}
 	}()
 	return servidor, cliente, entrada, nil
+}
+
+func (s *Servidor) ClienteAdministrativo() *Cliente {
+	return s.admin
+}
+
+func (s *Servidor) ClienteIntegracao() *Cliente {
+	return s.integracao
 }
 
 func (s *Servidor) Pronto() bool {

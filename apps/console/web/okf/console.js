@@ -123,7 +123,7 @@
         try {
           const sessaoConsultada = estado.sessaoID;
           const chave = estado.sessaoID ? 'id=' + encodeURIComponent(estado.sessaoID) : 'protocolo=' + encodeURIComponent(estado.protocolo);
-          const r = await api('/api/atende/sessao?' + chave);
+          const r = await api(comAdministradora('/api/atende/sessao?' + chave));
           if (estado.sessaoID !== sessaoConsultada) return;
           estado.sessao = r.sessao;
           estado.sessaoID = r.sessao.id;
@@ -214,7 +214,7 @@
       await api(comAdministradora('/emulador/atende/webhook'), { method: 'POST', body: JSON.stringify(evento) });
       f.texto.value = '';
       if (estado.sessaoID !== sessaoID) return;
-      const r = await api('/api/atende/sessao?id=' + encodeURIComponent(sessaoID));
+      const r = await api(comAdministradora('/api/atende/sessao?id=' + encodeURIComponent(sessaoID)));
       if (estado.sessaoID !== sessaoID) return;
       estado.sessao = r.sessao; estado.recebidas = r.recebidas || []; estado.replyEmulada = !!r.reply_emulada;
       desenharSessao(r.sessao, r.saidas);
@@ -405,7 +405,7 @@
     if (!estado.config?.gruvi?.configurado) return;
     $('#btnIdentificar').disabled = true;
     try {
-      const r = await api('/api/atende/identidade?phone=' + encodeURIComponent(phone));
+      const r = await api(comAdministradora('/api/atende/identidade?phone=' + encodeURIComponent(phone)));
       if (!r.configurado) { toast(r.erro, true); desenharIdentidade({ phone, units: [] }, r.erro); }
       else { desenharIdentidade(r.identidade, r.erro); if (r.erro) toast(r.erro, true); else toast(r.identidade.authenticated ? `${r.identidade.name}: ${r.identidade.units.length} unidade(s)` : 'telefone sem unidades no Gruvi'); }
     } catch (err) { toast(err.message, true); }
@@ -414,14 +414,14 @@
 
   async function carregarSessoes() {
     try {
-      const r = await api('/api/atende/sessoes');
+      const r = await api(comAdministradora('/api/atende/sessoes'));
       $('#sessoes').innerHTML = r.sessoes.length ? r.sessoes.map((s) => `<div class="sub ${s.id === estado.sessaoID ? 'is-on' : ''}" data-id="${esc(s.id)}" data-p="${esc(s.protocolo)}" data-phone="${esc(s.contato.phone)}" data-name="${esc(s.contato.name)}" data-tenant="${esc(s.tenant)}" data-channel="${esc(s.channel_id || '')}"><span class="res-icon"><i data-lucide="message-square"></i></span><strong>${esc(s.contato.name || s.contato.phone)}</strong><span class="badges"><span class="tag tag-locked">${s.turnos.length}</span></span><button type="button" class="sub-del" title="Excluir conversa" data-del="${esc(s.id)}"><i data-lucide="trash-2"></i></button><span>${esc(s.protocolo)} · ${hora(s.atualizada_em)}</span></div>`).join('') : '<div class="empty-state" style="padding:8px"><i data-lucide="inbox"></i>nenhuma conversa</div>';
       // lixeira: apaga a conversa no servidor; se era a aberta, começa uma nova
       $$('#sessoes .sub-del').forEach((b) => b.addEventListener('click', async (e) => {
         e.stopPropagation();
         const p = b.dataset.del;
         try {
-          await api('/api/atende/sessao?id=' + encodeURIComponent(p), { method: 'DELETE' });
+          await api(comAdministradora('/api/atende/sessao?id=' + encodeURIComponent(p)), { method: 'DELETE' });
           toast('conversa ' + p + ' excluída');
           if (p === estado.sessaoID) novaConversa(); else carregarSessoes();
         } catch (err) { toast(err.message, true); }
@@ -431,7 +431,7 @@
         estado.sessao = null; estado.replyEmulada = false; estado.chaveTb = '';
         desenharTransbordo(null);
         estado.protocolo = d.dataset.p; estado.sessaoID = d.dataset.id; f.protocolo.value = d.dataset.p; f.phone.value = d.dataset.phone; f.name.value = d.dataset.name; f.tenant.value = d.dataset.tenant; if (d.dataset.channel) f.condominio.value = d.dataset.channel; atualizarCanalSelecionado();
-        const r2 = await api('/api/atende/sessao?id=' + encodeURIComponent(d.dataset.id));
+        const r2 = await api(comAdministradora('/api/atende/sessao?id=' + encodeURIComponent(d.dataset.id)));
         if (estado.sessaoID !== d.dataset.id) return;
         estado.sessao = r2.sessao;
         estado.recebidas = r2.recebidas || [];

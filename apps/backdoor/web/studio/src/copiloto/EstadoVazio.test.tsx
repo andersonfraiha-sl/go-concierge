@@ -7,20 +7,10 @@ import { CopilotoProvider, useCopiloto } from './CopilotoProvider';
 import { EstadoVazio } from './EstadoVazio';
 import { PainelDoCopiloto } from './PainelDoCopiloto';
 
-const eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.criar', 'skills.editar_textos'],
-  administradoraId: null,
-  dev: false,
-};
-
 function montar() {
   localStorage.setItem('studio.copilotoAberto', 'true');
   let corpoEnviado: unknown = null;
   const fetchFalso = responderCom({
-    'GET /api/eu': () => json(eu),
     'GET /api/copiloto/estado': () => json({ disponivel: true }),
     'POST /api/copiloto': async (req) => {
       corpoEnviado = await req.json();
@@ -49,7 +39,7 @@ function BotaoDeNavegacao() {
 }
 
 function montarComNavegacao() {
-  const fetchFalso = responderCom({ 'GET /api/eu': () => json(eu) });
+  const fetchFalso = responderCom({});
   const resultado = renderComProvedores(
     <CopilotoProvider>
       <BotaoDeNavegacao />

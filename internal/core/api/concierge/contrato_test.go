@@ -52,17 +52,16 @@ func TestContratosDoStudio(t *testing.T) {
 	amb.s.copiloto = falso.responder
 	amb.s.limiteCopiloto = novoLimiteDoCopiloto(time.Now)
 	pedidoDoCopiloto := corpoJSON(t, map[string]any{"mensagem": "Ajuste os textos", "historico": []any{}, "contexto": copiloto.Contexto{Tela: copiloto.TelaSkills}})
-	casos := []struct{ nome, usuario, metodo, url, corpo string }{
-		{nome: "eu", usuario: "gestor-a", metodo: "GET", url: "/api/eu"},
-		{nome: "skills", usuario: "admin", metodo: "GET", url: "/api/skills"},
-		{nome: "skill-textos", usuario: "admin", metodo: "GET", url: "/api/skills/encomendas"},
-		{nome: "skill-fluxo", usuario: "admin", metodo: "GET", url: "/api/skills/encomendas/fluxo"},
-		{nome: "estado", usuario: "gestor-a", metodo: "GET", url: "/api/admin/estado?administradora=adm-a"},
-		{nome: "copiloto", usuario: "admin", metodo: "POST", url: "/api/copiloto", corpo: pedidoDoCopiloto},
+	casos := []struct{ nome, metodo, url, corpo string }{
+		{nome: "skills", metodo: "GET", url: "/api/skills"},
+		{nome: "skill-textos", metodo: "GET", url: "/api/skills/encomendas"},
+		{nome: "skill-fluxo", metodo: "GET", url: "/api/skills/encomendas/fluxo"},
+		{nome: "estado", metodo: "GET", url: "/api/admin/estado?administradora=adm-a"},
+		{nome: "copiloto", metodo: "POST", url: "/api/copiloto", corpo: pedidoDoCopiloto},
 	}
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
-			w := amb.pedir(t, c.usuario, c.metodo, c.url, c.corpo)
+			w := amb.pedir(t, c.metodo, c.url, c.corpo)
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", w.Code, w.Body.String())
 			}

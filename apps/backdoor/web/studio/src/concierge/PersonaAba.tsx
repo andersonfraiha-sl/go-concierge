@@ -2,7 +2,6 @@ import { Alert, Box, Button, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { usePodeEditar } from '@/acesso/eu';
 import {
   CAMINHO_PERSONA,
   lerModeloDeArquivo,
@@ -60,7 +59,6 @@ type PropsDoEditor = { assistente: string; personaGravada: string };
 
 /** `personaGravada` muda quando o servidor muda (ex.: proposta do Copiloto aplicada). */
 function PersonaEditor({ assistente, personaGravada }: PropsDoEditor): ReactNode {
-  const editavel = usePodeEditar('skills.editar_textos');
   const { control, persona, sincronia, estado, tentarDeNovo, usarModelo, escolherTom } =
     usePersonaEditavel({ assistente, personaGravada });
   const realce = useRealceDoCopiloto('persona');
@@ -70,7 +68,6 @@ function PersonaEditor({ assistente, personaGravada }: PropsDoEditor): ReactNode
       ajuda="A voz do concierge em todas as respostas ao morador."
       acao={
         <AcoesDaPersona
-          editavel={editavel}
           estado={estado}
           onUsarModelo={() => void usarModelo()}
           onTentarDeNovo={() => void tentarDeNovo()}
@@ -87,12 +84,12 @@ function PersonaEditor({ assistente, personaGravada }: PropsDoEditor): ReactNode
           Sem persona, o concierge responde sem um jeito próprio de falar.
         </Alert>
       )}
-      {editavel && <BotoesDeTom tomAtual={tomAtualDe(persona)} onEscolher={escolherTom} />}
+      <BotoesDeTom tomAtual={tomAtualDe(persona)} onEscolher={escolherTom} />
       <CampoDeTextoSimples
         control={control}
         name="persona"
         rotulo="Texto da persona"
-        editavel={editavel}
+        editavel
         minLinhas={12}
         sx={realce}
       />
@@ -139,31 +136,28 @@ function usePersonaEditavel({ assistente, personaGravada }: PropsDoEditor) {
 }
 
 type PropsDasAcoes = {
-  editavel: boolean;
   estado: EstadoSalvamento;
   onUsarModelo: () => void;
   onTentarDeNovo: () => void;
 };
 
-function AcoesDaPersona({ editavel, estado, onUsarModelo, onTentarDeNovo }: PropsDasAcoes) {
+function AcoesDaPersona({ estado, onUsarModelo, onTentarDeNovo }: PropsDasAcoes) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      {editavel && (
-        <Button
-          size="small"
-          onClick={onUsarModelo}
-          sx={{
-            fontWeight: PESOS.semi,
-            px: `${ESPACOS[1]}px`,
-            py: 0,
-            height: SHELL.alturaDoControle,
-            lineHeight: 'normal',
-            borderRadius: RAIO.chip,
-          }}
-        >
-          Usar o modelo
-        </Button>
-      )}
+      <Button
+        size="small"
+        onClick={onUsarModelo}
+        sx={{
+          fontWeight: PESOS.semi,
+          px: `${ESPACOS[1]}px`,
+          py: 0,
+          height: SHELL.alturaDoControle,
+          lineHeight: 'normal',
+          borderRadius: RAIO.chip,
+        }}
+      >
+        Usar o modelo
+      </Button>
       <SaveIndicator estado={estado} onTentarDeNovo={onTentarDeNovo} />
     </Box>
   );

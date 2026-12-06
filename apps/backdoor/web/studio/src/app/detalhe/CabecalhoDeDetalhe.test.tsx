@@ -1,18 +1,9 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { json, responderCom } from '@/test/fetchFalso';
+import { responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { CabecalhoDeDetalhe } from './CabecalhoDeDetalhe';
 import { LayoutDeDetalhe } from './LayoutDeDetalhe';
-
-const eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor_superlogica',
-  permissoes: ['skills.ler'],
-  administradoraId: null,
-  dev: false,
-};
 
 function Tela() {
   return (
@@ -29,7 +20,7 @@ function Tela() {
 
 describe('CabecalhoDeDetalhe no LayoutDeDetalhe', () => {
   it('trocaBarraPeloCabecalhoEMantemOMenu', async () => {
-    responderCom({ 'GET /api/eu': () => json(eu) });
+    responderCom({});
     renderComProvedores(<Tela />, { layout: <LayoutDeDetalhe /> });
 
     const cabecalho = await screen.findByRole('banner');
@@ -50,7 +41,7 @@ describe('CabecalhoDeDetalhe no LayoutDeDetalhe', () => {
   });
 
   it('showsReadOnlyBadgeForViewers', async () => {
-    responderCom({ 'GET /api/eu': () => json(eu) });
+    responderCom({});
     renderComProvedores(
       <CabecalhoDeDetalhe
         voltar={{ para: '/skills', rotulo: 'Voltar para Skills' }}

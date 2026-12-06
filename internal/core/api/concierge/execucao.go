@@ -1,13 +1,14 @@
 package conciergeapi
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/google/uuid"
 
-	"go-concierge/internal/acesso"
 	"go-concierge/internal/core/api/execucao"
 	"go-concierge/internal/core/catalogo"
 	atende "go-concierge/internal/harness/atendimento"
@@ -15,12 +16,25 @@ import (
 	"go-concierge/internal/identidade"
 )
 
-func (s *servidor) configuracaoDeExecucao(w http.ResponseWriter, r *http.Request) {
-	a, ok := acessoDe(r.Context())
-	if !ok || !acesso.Permitido(a, acesso.StudioAvancado, acesso.Escopo{Tipo: acesso.TipoSuperlogica}) {
-		responderSemPermissao(w)
-		return
+func (s *servidor) comChaveExecucao(h http.HandlerFunc) http.HandlerFunc {
+	esperado := sha256.Sum256(s.chaveExecucao)
+	return func(w http.ResponseWriter, r *http.Request) {
+		autorizacoes := r.Header.Values("Authorization")
+		if len(autorizacoes) != 1 {
+			responderNaoAutenticado(w)
+			return
+		}
+		chave, ok := strings.CutPrefix(autorizacoes[0], "Bearer ")
+		recebido := sha256.Sum256([]byte(chave))
+		if !ok || subtle.ConstantTimeCompare(esperado[:], recebido[:]) != 1 {
+			responderNaoAutenticado(w)
+			return
+		}
+		h(w, r)
 	}
+}
+
+func (s *servidor) configuracaoDeExecucao(w http.ResponseWriter, r *http.Request) {
 	company := strings.TrimSpace(r.URL.Query().Get("company_id"))
 	id, err := uuid.Parse(r.URL.Query().Get("channel_id"))
 	if err != nil || company == "" {

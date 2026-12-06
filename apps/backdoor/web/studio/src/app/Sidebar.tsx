@@ -1,13 +1,10 @@
 import { Box, IconButton, ListItemButton, type SxProps, type Theme, Tooltip } from '@mui/material';
 import type { ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router';
-import { ErroAcesso } from '@/acesso/ErroAcesso';
-import { type Eu, pode, podeVerCondominios, useEu } from '@/acesso/eu';
 import { ICONES, RAIO, SHELL, TIPOS, tokens } from '@/theme/tokens';
 import { IconeDeLinha, type NomeDoIcone } from './iconesDoShell';
 
 type ItemMenu = { rotulo: string; destino: string; icone: NomeDoIcone };
-type ItemSpa = ItemMenu & { visivelPara: (eu: Eu) => boolean };
 
 const DESTINO_DOS_CONDOMINIOS = '/condominios';
 
@@ -16,33 +13,28 @@ const ITENS_SPA = [
     rotulo: 'Concierge',
     destino: '/concierge',
     icone: 'concierge',
-    visivelPara: (eu) => pode(eu, 'skills.ler'),
   },
   {
     rotulo: 'Casos de uso',
     destino: '/skills',
     icone: 'skills',
-    visivelPara: (eu) => pode(eu, 'skills.ler'),
   },
   {
     rotulo: 'Recursos',
     destino: '/ferramentas',
     icone: 'ferramentas',
-    visivelPara: (eu) => pode(eu, 'skills.ler'),
   },
   {
     rotulo: 'Conteúdo',
     destino: DESTINO_DOS_CONDOMINIOS,
     icone: 'condominios',
-    visivelPara: podeVerCondominios,
   },
   {
     rotulo: 'Avançado',
     destino: '/avancado',
     icone: 'avancado',
-    visivelPara: (eu) => pode(eu, 'studio.avancado'),
   },
-] as const satisfies readonly ItemSpa[];
+] as const satisfies readonly ItemMenu[];
 
 type Props = {
   recolhido: boolean;
@@ -79,32 +71,12 @@ export function Sidebar(props: Props): ReactNode {
 
 type ItensProps = { recolhido: boolean };
 
-function itemParaOUsuario(eu: Eu, item: ItemSpa): ItemSpa {
-  if (item.destino !== DESTINO_DOS_CONDOMINIOS) return item;
-  const company = eu.administradoraId;
-  if (!eu.condominioId) {
-    return company
-      ? { ...item, destino: `${DESTINO_DOS_CONDOMINIOS}?company_id=${encodeURIComponent(company)}` }
-      : item;
-  }
-  return {
-    ...item,
-    rotulo: 'Conteúdo',
-    destino: `${DESTINO_DOS_CONDOMINIOS}/${encodeURIComponent(eu.condominioId)}?company_id=${encodeURIComponent(eu.administradoraId ?? '')}`,
-  };
-}
-
 function ItensDoSpa({ recolhido }: ItensProps): ReactNode {
   const { pathname } = useLocation();
-  const { data: eu, isError, refetch } = useEu();
-  const itens: readonly ItemSpa[] = ITENS_SPA;
-  const itensVisiveis = eu
-    ? itens.filter((item) => item.visivelPara(eu)).map((item) => itemParaOUsuario(eu, item))
-    : [];
 
   return (
     <>
-      {itensVisiveis.map((item) => (
+      {ITENS_SPA.map((item) => (
         <ItemDoMenu
           key={item.destino}
           item={item}
@@ -113,7 +85,6 @@ function ItensDoSpa({ recolhido }: ItensProps): ReactNode {
           aoNavegar={{ component: NavLink, to: item.destino }}
         />
       ))}
-      {isError && !recolhido && <ErroAcesso aoTentar={() => void refetch()} />}
     </>
   );
 }

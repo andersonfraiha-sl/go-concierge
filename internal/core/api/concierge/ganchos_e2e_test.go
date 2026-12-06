@@ -191,9 +191,6 @@ func novoAmbienteE2E(t *testing.T) *ambienteE2E {
 	}
 	// o token B2C só atende o telefone dele: o contato sem vínculo entra pelo serviço sem token
 	amb.s.atende = servico(telefoneCadastrado)
-	usuarios := usuariosTeste()
-	usuarios["gestor-aurora"] = naAdministradora("gestor_administradora", administradoraE2E)
-	amb.s.acessos = acessosFake{atribuicoes: usuarios, mapeamento: amb.repo}
 	amb.handler = amb.s.rotear(nil)
 	return &ambienteE2E{ambienteGanchos: amb, svc: amb.s.atende, svcSemVinculo: servico(""), gruvi: gruviMCP, relogio: relogio, canal: canalID, regras: map[string]regraVisao{}}
 }
@@ -284,11 +281,11 @@ func mensagemDoMoradorE2E(t *testing.T, protocolo, telefone, texto, id string) e
 }
 
 // linhasDoHistorico lê o histórico pela API, como o usuário, num intervalo fixo.
-func (a *ambienteE2E) linhasDoHistorico(t *testing.T, usuario string) []linhaDoHistorico {
+func (a *ambienteE2E) linhasDoHistorico(t *testing.T, empresa string) []linhaDoHistorico {
 	t.Helper()
-	status, pagina := a.historico(t, usuario, "desde=2026-11-01T00:00:00Z&ate=2027-01-01T00:00:00Z")
+	status, pagina := a.historico(t, "administradora="+empresa+"&desde=2026-11-01T00:00:00Z&ate=2027-01-01T00:00:00Z")
 	if status != http.StatusOK {
-		t.Fatalf("histórico de %s = %d", usuario, status)
+		t.Fatalf("histórico de %s = %d", empresa, status)
 	}
 	return pagina.Linhas
 }
@@ -341,7 +338,7 @@ func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 	})
 
 	t.Run("regra de transbordo é recusada com 422", func(t *testing.T) {
-		w := amb.pedir(t, "admin", http.MethodPost, "/api/ganchos/regras", arquivoInvalida(t, "AJUSTE_NAO_PERMITIDO__aviso-no-transbordo.json"))
+		w := amb.pedir(t, http.MethodPost, "/api/ganchos/regras", arquivoInvalida(t, "AJUSTE_NAO_PERMITIDO__aviso-no-transbordo.json"))
 		if w.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("status = %d, quer 422: %s", w.Code, w.Body)
 		}
@@ -380,7 +377,7 @@ func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 	})
 
 	t.Run("histórico traz a regra, a versão, a administradora e a hora de cada decisão", func(t *testing.T) {
-		linhas := amb.linhasDoHistorico(t, "gestor-aurora")
+		linhas := amb.linhasDoHistorico(t, administradoraE2E)
 		for nome, regra := range map[string]regraVisao{"código": codigo, "confirmar": confirmar} {
 			achadas := linhasDaRegra(linhas, regra)
 			if len(achadas) == 0 {
@@ -394,7 +391,7 @@ func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 	})
 
 	t.Run("histórico traz uma linha por prévia que cancelou o pedido", func(t *testing.T) {
-		linhas := amb.linhasDoHistorico(t, "gestor-aurora")
+		linhas := amb.linhasDoHistorico(t, administradoraE2E)
 		for nome, regra := range map[string]regraVisao{"visitante": bloqueio} {
 			achadas := linhasDaRegra(linhas, regra)
 			if len(achadas) != 1 {
@@ -411,22 +408,11 @@ func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 	})
 
 	t.Run("gestor de outra administradora não vê as linhas", func(t *testing.T) {
-		if linhas := amb.linhasDoHistorico(t, "gestor-b"); len(linhas) != 0 {
+		if linhas := amb.linhasDoHistorico(t, "adm-b"); len(linhas) != 0 {
 			t.Fatalf("gestor de B viu %d linhas de A", len(linhas))
 		}
 	})
 
-	t.Run("gestor da administradora recebe 403 nas rotas de edição", func(t *testing.T) {
-		alterar := arquivoDeRegra(t, "visitante-so-ate-22h.json")
-		for _, rota := range []struct{ metodo, url string }{
-			{http.MethodPost, "/api/ganchos/regras"},
-			{http.MethodPut, "/api/ganchos/regras/" + bloqueio.ID},
-		} {
-			if w := amb.pedir(t, "gestor-aurora", rota.metodo, rota.url, alterar); w.Code != http.StatusForbidden {
-				t.Errorf("%s %s = %d, quer 403", rota.metodo, rota.url, w.Code)
-			}
-		}
-	})
 }
 
 func arquivoInvalida(t *testing.T, nome string) string {

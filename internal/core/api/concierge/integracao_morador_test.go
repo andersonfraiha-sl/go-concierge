@@ -43,7 +43,6 @@ func TestRotasDeMoradorExigemChaveDeIntegracao(t *testing.T) {
 			t.Run(rota.metodo+" "+rota.url+" com "+autorizacao, func(t *testing.T) {
 				// o usuário de dev válido não abre a rota no lugar da chave
 				r, _ := http.NewRequest(rota.metodo, rota.url, nil)
-				r.Header.Set("X-Dev-Usuario", "admin")
 				if autorizacao != "" {
 					r.Header.Set("Authorization", autorizacao)
 				}
@@ -143,8 +142,8 @@ func TestPedidosPelaIntegracao(t *testing.T) {
 		t.Fatalf("pedidos desligados: status %d: %s", w.Code, w.Body.String())
 	}
 
-	registro := pedidos.NovoFake()
-	amb.s.atende.Pedidos = registro
+	registro := amb.s.pedidosAdmin
+	amb.s.atende.Pedidos = pedidos.NovoFake()
 	contato, err := escopo.NovoContato("adm-a", nil, telefoneDoMorador)
 	if err != nil {
 		t.Fatal(err)

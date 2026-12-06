@@ -1,5 +1,5 @@
 # Só o que não é segredo. Os segredos vêm do ExternalSecret (external-secret.yaml).
-# Base: .env.example. Sem LLM_LOCAL_*, AUTH_DEV_USUARIO nem nada do emulador.
+# Base: .env.example. Sem LLM_LOCAL_* nem configurações do emulador.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,8 +8,6 @@ metadata:
     app: go-concierge
 data:
   AMBIENTE: "prd"
-  # O Oathkeeper go-concierge-auth valida o JWT e injeta X-Authenticated-User-Email.
-  AUTH_MODE: "proxy"
   ATENDE_AGENTE: "agentes/concierge"
 
   # Modelo de linguagem. Vazio: o modo vem da chave presente no segredo (gemini, depois

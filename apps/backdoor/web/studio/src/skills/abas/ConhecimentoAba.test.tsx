@@ -4,12 +4,11 @@ import { caminhoDeDocumento } from '@/catalogo/contratos';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { ConhecimentoAba } from './ConhecimentoAba';
-import { AGENTE, agenteLido, arquivo, construtor, gestor } from './fixturesDeAbas';
+import { AGENTE, agenteLido, arquivo } from './fixturesDeAbas';
 
 describe('ConhecimentoAba', () => {
   it('showsInheritedDocsReadOnly', async () => {
     responderCom({
-      'GET /api/eu': () => json(construtor),
       'GET /api/agente': () =>
         json(
           agenteLido({
@@ -38,7 +37,6 @@ describe('ConhecimentoAba', () => {
   const montar = () =>
     renderComProvedores(<ConhecimentoAba nome="agendar-mudanca" caminho={AGENTE} />);
   const rotasBase = () => ({
-    'GET /api/eu': () => json(construtor),
     'GET /api/agente': () => json(agenteLido({ documentos: [arquivo(faq)] })),
     'GET /api/arquivo': () => json({ caminho: faq, conteudo: 'Perguntas.' }),
   });
@@ -92,17 +90,6 @@ describe('ConhecimentoAba', () => {
     falhar = false;
     await user.click(tentar);
     expect(await screen.findByRole('textbox', { name: 'Faq' })).toBeInTheDocument();
-  });
-
-  it('gestorReadsOnly', async () => {
-    responderCom({ ...rotasBase(), 'GET /api/eu': () => json(gestor) });
-    montar();
-    expect(await screen.findByRole('textbox', { name: 'Faq' })).toHaveAttribute(
-      'aria-readonly',
-      'true',
-    );
-    expect(screen.queryByRole('button', { name: 'Novo documento' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Excluir Faq' })).not.toBeInTheDocument();
   });
 
   it('titledBaseComumForConcierge', async () => {

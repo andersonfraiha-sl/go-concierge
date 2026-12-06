@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { CondominiosPage } from './CondominiosPage';
-import { construtor, estadoFalso, gestor, rotasBase } from './estadoFalso';
+import { estadoFalso, rotasBase } from './estadoFalso';
 
 const estado = structuredClone(estadoFalso);
 const condoBase = estadoFalso.mapeamento.condominios[0];
@@ -27,8 +27,8 @@ estado.mapeamento.condominios = [
   },
 ];
 
-function montar(eu = construtor, rota = '/condominios') {
-  responderCom({ ...rotasBase(eu), 'GET /api/admin/estado': () => json(estado) });
+function montar(rota = '/condominios') {
+  responderCom({ ...rotasBase(), 'GET /api/admin/estado': () => json(estado) });
   return renderComProvedores(<CondominiosPage />, { rota });
 }
 
@@ -67,7 +67,7 @@ describe('alvos de conteúdo', () => {
   });
 
   it('naoOfereceConteudoGlobalNoEscopoDaEmpresa', async () => {
-    montar(gestor, '/condominios?company_id=company-a');
+    montar('/condominios?company_id=company-a');
 
     await screen.findByRole('link', { name: /Condomínio Alpha/ });
     expect(screen.queryByRole('link', { name: 'Conteúdo global' })).not.toBeInTheDocument();
@@ -76,7 +76,7 @@ describe('alvos de conteúdo', () => {
   it('permiteRepetirLeituraQueFalhou', async () => {
     let chamadas = 0;
     responderCom({
-      ...rotasBase(construtor),
+      ...rotasBase(),
       'GET /api/admin/estado': () =>
         ++chamadas === 1 ? json({ codigo: 'ERRO', mensagem: 'caiu' }, 500) : json(estado),
     });

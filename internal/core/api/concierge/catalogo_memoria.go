@@ -146,6 +146,10 @@ func (s *servidor) comCatalogo(h func(*servidor, http.ResponseWriter, *http.Requ
 			telefoneMockB2C:     s.telefoneMockB2C,
 			provedor:            s.provedor,
 			memorias:            s.memorias,
+			sessoesAdmin:        s.sessoesAdmin,
+			pedidosAdmin:        s.pedidosAdmin,
+			memoriasIntegracao:  s.memoriasIntegracao,
+			pedidosIntegracao:   s.pedidosIntegracao,
 			admin:               s.admin,
 			implantacao:         s.implantacao,
 			banco:               s.banco,
@@ -156,11 +160,9 @@ func (s *servidor) comCatalogo(h func(*servidor, http.ResponseWriter, *http.Requ
 			limiteCopiloto:      s.limiteCopiloto,
 			regrasAquecidas:     s.regrasAquecidas,
 			dadosProntos:        s.dadosProntos,
-			autenticador:        s.autenticador,
 			autoridade:          s.autoridade,
-			acessos:             s.acessos,
 			registro:            s.registro,
-			authMode:            s.authMode,
+			ambiente:            s.ambiente,
 			cat:                 cat,
 		}
 		h(copia, w, r)

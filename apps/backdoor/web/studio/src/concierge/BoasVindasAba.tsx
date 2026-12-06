@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { usePodeEditar } from '@/acesso/eu';
 import { caminhoDeRegra } from '@/catalogo/contratos';
 import { DocumentoEditavel } from '@/skills/abas/DocumentoEditavel';
 import { ConciergeCard } from './ConciergeCard';
@@ -13,7 +12,6 @@ const CAMINHO_TRANSBORDO = caminhoDeRegra('transbordo.md');
  * campo): omitido aqui em vez de simulado. Ver relatório.
  */
 export function BoasVindasAba({ assistente }: { assistente: string }): ReactNode {
-  const editavel = usePodeEditar('skills.editar_textos');
   return (
     <ConciergeCard
       titulo="Boas-vindas"
@@ -23,7 +21,7 @@ export function BoasVindasAba({ assistente }: { assistente: string }): ReactNode
         agente={assistente}
         caminho={CAMINHO_BOAS_VINDAS}
         titulo="Mensagem de boas-vindas"
-        editavel={editavel}
+        editavel
         criaSeNaoExistir
       />
     </ConciergeCard>
@@ -31,7 +29,6 @@ export function BoasVindasAba({ assistente }: { assistente: string }): ReactNode
 }
 
 export function TransbordoAba({ assistente }: { assistente: string }): ReactNode {
-  const editavel = usePodeEditar('skills.editar_textos');
   return (
     <ConciergeCard
       titulo="Transbordo para atendente"
@@ -41,7 +38,7 @@ export function TransbordoAba({ assistente }: { assistente: string }): ReactNode
         agente={assistente}
         caminho={CAMINHO_TRANSBORDO}
         titulo="Texto de transbordo"
-        editavel={editavel}
+        editavel
         criaSeNaoExistir
       />
     </ConciergeCard>

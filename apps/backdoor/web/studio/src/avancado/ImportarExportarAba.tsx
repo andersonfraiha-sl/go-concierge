@@ -15,9 +15,9 @@ import {
   useRecarregarAvancado,
 } from './contratos';
 
-type Props = { no: NoDaArvore; editar: boolean };
+type Props = { no: NoDaArvore };
 
-export function ImportarExportarAba({ no, editar }: Props): ReactNode {
+export function ImportarExportarAba({ no }: Props): ReactNode {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <SectionCard titulo="Exportar" ajuda={`Baixa ${no.caminho} com todos os arquivos, num zip.`}>
@@ -27,7 +27,7 @@ export function ImportarExportarAba({ no, editar }: Props): ReactNode {
           </Button>
         </Box>
       </SectionCard>
-      {editar && <Importar />}
+      <Importar />
     </Box>
   );
 }

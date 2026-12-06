@@ -1,23 +1,13 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 import { PADRAO, useEstado } from './contratos';
-import { estadoFalso, gestor, respostaMapeamento, rotasBase } from './estadoFalso';
+import { estadoFalso, respostaMapeamento, rotasBase } from './estadoFalso';
 import { SkillDoCondominioDrawer } from './SkillDoCondominioDrawer';
 
 type Corpo = Record<string, unknown>;
-
-const donoDoCatalogo: Eu = {
-  id: 'u3',
-  nome: 'Caio',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.editar_textos'],
-  administradoraId: null,
-  dev: true,
-};
 
 type Opcoes = { condominio?: string; caso?: string; editavel?: boolean; onFechar?: () => void };
 
@@ -44,7 +34,8 @@ function Harness({
   );
 }
 
-const abrirDrawer = (opcoes: Opcoes = {}) => renderComProvedores(<Harness {...opcoes} />);
+const abrirDrawer = (opcoes: Opcoes = {}) =>
+  renderComProvedores(<Harness {...opcoes} />, { rota: '/?company_id=adm-exemplo' });
 
 /** Captura o corpo de toda gravação na rota dada e devolve a resposta padrão de mapeamento. */
 function gravador(rota: string): {
@@ -82,7 +73,7 @@ describe('SkillDoCondominioDrawer', () => {
       frase: 'Sem decisão: ligada para todos.',
     },
   ])('showsOriginOfDecision: $nome', async ({ condominio, caso, frase }) => {
-    responderCom(rotasBase(gestor));
+    responderCom(rotasBase());
     abrirDrawer({ condominio, caso });
 
     expect(await screen.findByText(frase)).toBeInTheDocument();
@@ -91,7 +82,7 @@ describe('SkillDoCondominioDrawer', () => {
   it('restrictsToChosenRoles', async () => {
     const corpos: Corpo[] = [];
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'PUT /api/admin/habilitacao': async (req) => {
         corpos.push((await req.json()) as Corpo);
         const atualizado = structuredClone(estadoFalso);
@@ -130,7 +121,7 @@ describe('SkillDoCondominioDrawer', () => {
     } as never;
     const { corpos, handlers } = gravador('PUT /api/admin/habilitacao');
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(comSindico),
       ...handlers,
     });
@@ -143,7 +134,7 @@ describe('SkillDoCondominioDrawer', () => {
   });
 
   it('showsDefaultAsPlaceholder', async () => {
-    responderCom(rotasBase(gestor));
+    responderCom(rotasBase());
     abrirDrawer();
 
     expect(await screen.findByLabelText('Antecedência mínima')).toHaveAttribute('placeholder', '2');
@@ -156,7 +147,7 @@ describe('SkillDoCondominioDrawer', () => {
     };
     const { corpos, handlers } = gravador('PUT /api/admin/orientacao');
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(comOrientacao),
       ...handlers,
     });
@@ -182,7 +173,7 @@ describe('SkillDoCondominioDrawer', () => {
     };
     const { corpos, handlers } = gravador('PUT /api/admin/ajustes');
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(comAjustes),
       ...handlers,
     });
@@ -209,7 +200,7 @@ describe('SkillDoCondominioDrawer', () => {
     } as never;
     const { corpos, handlers } = gravador('PUT /api/admin/habilitacao');
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(comDecisao),
       ...handlers,
     });
@@ -226,20 +217,8 @@ describe('SkillDoCondominioDrawer', () => {
     );
   });
 
-  it('hidesWhenToUseFromGestor', async () => {
-    responderCom(rotasBase(donoDoCatalogo));
-    abrirDrawer();
-    expect(await screen.findByText('Como o concierge reconhece o pedido')).toBeInTheDocument();
-    cleanup();
-
-    responderCom(rotasBase(gestor));
-    abrirDrawer();
-    await screen.findByText('Agendar mudança');
-    expect(screen.queryByText('Como o concierge reconhece o pedido')).not.toBeInTheDocument();
-  });
-
   it('closesOnCloseButtonClick', async () => {
-    responderCom(rotasBase(gestor));
+    responderCom(rotasBase());
     let fechou = false;
     const { user } = renderComProvedores(<Harness onFechar={() => (fechou = true)} />);
 
@@ -249,7 +228,7 @@ describe('SkillDoCondominioDrawer', () => {
   });
 
   it('linksToFlow', async () => {
-    responderCom(rotasBase(donoDoCatalogo));
+    responderCom(rotasBase());
     abrirDrawer();
 
     const link = await screen.findByRole('link', { name: 'Ver o fluxo' });
@@ -261,7 +240,7 @@ describe('SkillDoCondominioDrawer', () => {
     comDecisao.mapeamento.habilitacoes['vila-verde'] = {
       'agendar-mudanca': { habilitado: true, papeis: [] },
     } as never;
-    responderCom({ ...rotasBase(gestor), 'GET /api/admin/estado': () => json(comDecisao) });
+    responderCom({ ...rotasBase(), 'GET /api/admin/estado': () => json(comDecisao) });
     abrirDrawer({ editavel: false });
 
     expect(await screen.findByRole('switch', { name: 'Ligada neste condomínio' })).toBeDisabled();

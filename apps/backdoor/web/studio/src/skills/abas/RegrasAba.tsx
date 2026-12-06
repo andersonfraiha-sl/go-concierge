@@ -39,7 +39,7 @@ export function RegrasAba({ caminho, titulo = 'Regras' }: Props): ReactNode {
               agente={ctx.caminhoDoAgente}
               caminho={regra.caminho}
               titulo={tituloDaRegra(regra.caminho)}
-              editavel={ctx.editavel}
+              editavel
               onExcluir={ctx.onExcluir}
               descartar={ctx.descartar}
             />

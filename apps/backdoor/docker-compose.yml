@@ -10,6 +10,7 @@ services:
         required: false
     environment:
       CONCIERGE_URL: ${CONCIERGE_INTERNAL_URL:-http://concierge:8090}
+      CONSOLE_DADOS_CHAVE: ${CONSOLE_DADOS_CHAVE:-${CONSOLE_DADOS_CHAVE_LOCAL:-}}
       BACKDOOR_URL: ${BACKDOOR_URL:-http://127.0.0.1:8091}
       CONSOLE_URL: ${CONSOLE_URL:-http://127.0.0.1:8092}
     ports:

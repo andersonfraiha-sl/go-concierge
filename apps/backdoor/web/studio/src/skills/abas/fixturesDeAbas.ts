@@ -1,16 +1,4 @@
-import type { Eu } from '@/acesso/eu';
-
 export const AGENTE = 'skills/agendar-mudanca';
-
-export const construtor: Eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.editar_textos', 'ferramentas.editar'],
-  administradoraId: null,
-  dev: false,
-};
-export const gestor: Eu = { ...construtor, papel: 'gestor', administradoraId: 'adm-1' };
 
 export const arquivo = (caminho: string, bytes = 10) => ({ caminho, bytes });
 

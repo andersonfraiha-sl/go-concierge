@@ -1,6 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { entrarComo } from './devUsuario';
 
 const TELAS: [nome: string, caminho: string][] = [
   ['Concierge', '/studio/'],
@@ -12,7 +11,6 @@ const TELAS: [nome: string, caminho: string][] = [
 
 for (const [nome, caminho] of TELAS) {
   test(`hasNoSeriousAxeViolationsOn${nome.replace(/\s/g, '')}`, async ({ page }) => {
-    await entrarComo(page, 'admin-superlogica');
     await page.goto(caminho);
     await page.waitForLoadState('networkidle');
 
@@ -25,7 +23,6 @@ for (const [nome, caminho] of TELAS) {
 }
 
 test('keyboardOnlyNavigationHasVisibleFocusAndEscClosesDialogs', async ({ page }) => {
-  await entrarComo(page, 'admin-superlogica');
   await page.goto('/studio/avancado');
 
   await page.getByRole('button', { name: 'politicas.md' }).first().focus();
@@ -45,7 +42,7 @@ test('keyboardOnlyNavigationHasVisibleFocusAndEscClosesDialogs', async ({ page }
 
 test('respectsPrefersReducedMotion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await entrarComo(page, 'admin-superlogica');
+
   await page.goto('/studio/');
   await expect(page.getByText('Studio')).toBeVisible();
   // ponytail: só confirma que a tela carrega sob reduced-motion; não há animação própria

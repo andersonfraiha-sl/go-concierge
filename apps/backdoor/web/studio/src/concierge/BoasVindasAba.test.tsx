@@ -1,6 +1,5 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Eu } from '@/acesso/eu';
 import { caminhoDeRegra } from '@/catalogo/contratos';
 import { digitarNoFim } from '@/test/editorRico';
 import { json, responderCom } from '@/test/fetchFalso';
@@ -10,19 +9,9 @@ import { BoasVindasAba } from './BoasVindasAba';
 const ASSISTENTE = 'concierge';
 const CAMINHO_BOAS_VINDAS = caminhoDeRegra('boas-vindas.md');
 
-const construtor: Eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.ler', 'skills.editar_textos'],
-  administradoraId: null,
-  dev: false,
-};
-
 const montar = () => renderComProvedores(<BoasVindasAba assistente={ASSISTENTE} />);
 
 const rotasBase = () => ({
-  'GET /api/eu': () => json(construtor),
   'GET /api/arquivo': () => json({ caminho: CAMINHO_BOAS_VINDAS, conteudo: 'Oi, morador!' }),
 });
 
@@ -63,13 +52,5 @@ describe('BoasVindasAba', () => {
     await digitarNoFim(user, campo, 'Oi!');
     await waitFor(() => expect(corpos).toHaveLength(1), { timeout: 3000 });
     expect(corpos).toEqual([{ agente: ASSISTENTE, caminho: CAMINHO_BOAS_VINDAS, conteudo: 'Oi!' }]);
-  });
-
-  it('gestorReadsOnly', async () => {
-    const gestor: Eu = { ...construtor, papel: 'gestor', administradoraId: 'adm-1' };
-    responderCom({ ...rotasBase(), 'GET /api/eu': () => json(gestor) });
-    montar();
-    const campo = await screen.findByRole('textbox', { name: 'Mensagem de boas-vindas' });
-    expect(campo).toHaveAttribute('aria-readonly', 'true');
   });
 });

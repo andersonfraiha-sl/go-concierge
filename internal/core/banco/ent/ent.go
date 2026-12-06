@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"go-concierge/internal/core/banco/ent/administradora"
-	"go-concierge/internal/core/banco/ent/atribuicao"
 	"go-concierge/internal/core/banco/ent/catalogoarquivo"
-	"go-concierge/internal/core/banco/ent/concessao"
 	"go-concierge/internal/core/banco/ent/condominio"
 	"go-concierge/internal/core/banco/ent/ganchosauditoria"
 	"go-concierge/internal/core/banco/ent/ganchosregra"
@@ -18,8 +16,6 @@ import (
 	"go-concierge/internal/core/banco/ent/memoriacontato"
 	"go-concierge/internal/core/banco/ent/memoriafato"
 	"go-concierge/internal/core/banco/ent/orientacao"
-	"go-concierge/internal/core/banco/ent/papel"
-	"go-concierge/internal/core/banco/ent/papelpermissao"
 	"go-concierge/internal/core/banco/ent/payload"
 	"go-concierge/internal/core/banco/ent/pedido"
 	"go-concierge/internal/core/banco/ent/pedidoevento"
@@ -28,7 +24,6 @@ import (
 	"go-concierge/internal/core/banco/ent/skillaviso"
 	"go-concierge/internal/core/banco/ent/skillcamada"
 	"go-concierge/internal/core/banco/ent/skillversao"
-	"go-concierge/internal/core/banco/ent/usuario"
 	"reflect"
 	"sync"
 
@@ -96,9 +91,7 @@ func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			administradora.Table:     administradora.ValidColumn,
-			atribuicao.Table:         atribuicao.ValidColumn,
 			catalogoarquivo.Table:    catalogoarquivo.ValidColumn,
-			concessao.Table:          concessao.ValidColumn,
 			condominio.Table:         condominio.ValidColumn,
 			ganchosauditoria.Table:   ganchosauditoria.ValidColumn,
 			ganchosregra.Table:       ganchosregra.ValidColumn,
@@ -107,8 +100,6 @@ func checkColumn(t, c string) error {
 			memoriacontato.Table:     memoriacontato.ValidColumn,
 			memoriafato.Table:        memoriafato.ValidColumn,
 			orientacao.Table:         orientacao.ValidColumn,
-			papel.Table:              papel.ValidColumn,
-			papelpermissao.Table:     papelpermissao.ValidColumn,
 			payload.Table:            payload.ValidColumn,
 			pedido.Table:             pedido.ValidColumn,
 			pedidoevento.Table:       pedidoevento.ValidColumn,
@@ -117,7 +108,6 @@ func checkColumn(t, c string) error {
 			skillaviso.Table:         skillaviso.ValidColumn,
 			skillcamada.Table:        skillcamada.ValidColumn,
 			skillversao.Table:        skillversao.ValidColumn,
-			usuario.Table:            usuario.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

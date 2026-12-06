@@ -1,8 +1,6 @@
 export type ContextoDoErro = {
   origem: 'react' | 'janela' | 'promessa';
   rota: string;
-  usuarioId: string | null;
-  dev: boolean;
   componentStack?: string | undefined;
 };
 
@@ -36,7 +34,7 @@ export function falhaDeChunk(causa: unknown): boolean {
   return CHUNK_FALHOU.test(comoErro(causa).message);
 }
 
-type LerContexto = () => Pick<ContextoDoErro, 'rota' | 'usuarioId' | 'dev'>;
+type LerContexto = () => Pick<ContextoDoErro, 'rota'>;
 
 /** Erros fora do React (handlers, timers, promessas soltas). Devolve o desinstalador. */
 export function instalarCapturaGlobal(lerContexto: LerContexto): () => void {

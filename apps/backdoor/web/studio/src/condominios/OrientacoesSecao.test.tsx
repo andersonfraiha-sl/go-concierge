@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { digitarNoFim } from '@/test/editorRico';
 import { json, responderCom } from '@/test/fetchFalso';
-import { estadoFalso, gestor, rotasBase } from './estadoFalso';
+import { estadoFalso, rotasBase } from './estadoFalso';
 import { abrirCondominio, gravador } from './paginaDeTeste';
 
 describe('OrientacoesSecao', () => {
@@ -13,7 +13,7 @@ describe('OrientacoesSecao', () => {
     } as never;
     const { corpos, handlers } = gravador('PUT /api/admin/orientacao');
     responderCom({
-      ...rotasBase(gestor),
+      ...rotasBase(),
       'GET /api/admin/estado': () => json(comPorCaso),
       ...handlers,
     });
@@ -37,7 +37,7 @@ describe('OrientacoesSecao', () => {
   });
 
   it('showsExampleAndHelp', async () => {
-    responderCom(rotasBase(gestor));
+    responderCom(rotasBase());
     abrirCondominio();
 
     await screen.findByRole('textbox', { name: 'Orientações para este condomínio' });
@@ -54,7 +54,7 @@ describe('OrientacoesSecao', () => {
     comPadrao.mapeamento.orientacoes = {
       '*': { geral: 'Silêncio após as 22h.', por_caso: {} },
     } as never;
-    responderCom({ ...rotasBase(gestor), 'GET /api/admin/estado': () => json(comPadrao) });
+    responderCom({ ...rotasBase(), 'GET /api/admin/estado': () => json(comPadrao) });
     abrirCondominio();
 
     expect(await screen.findByText('Também vale o do Padrão:')).toBeInTheDocument();
@@ -62,7 +62,7 @@ describe('OrientacoesSecao', () => {
   });
 
   it('hidesPerSkillGuidance', async () => {
-    responderCom(rotasBase(gestor));
+    responderCom(rotasBase());
     abrirCondominio();
 
     await screen.findByRole('textbox', { name: 'Orientações para este condomínio' });

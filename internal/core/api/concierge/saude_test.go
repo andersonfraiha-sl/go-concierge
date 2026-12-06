@@ -33,11 +33,11 @@ func TestHealthzSemAutenticacaoESemLog(t *testing.T) {
 	amb.s.registro = slog.New(slog.NewJSONHandler(&buf, nil))
 	amb.handler = amb.s.rotear(nil)
 
-	w := amb.pedir(t, "", "GET", "/healthz", "")
+	w := amb.pedir(t, "GET", "/healthz", "")
 	if w.Code != http.StatusOK || statusDoCorpo(t, w) != "ok" {
 		t.Fatalf("healthz: %d %s", w.Code, w.Body.String())
 	}
-	if w := amb.pedir(t, "", "GET", "/readyz", ""); w.Code != http.StatusServiceUnavailable {
+	if w := amb.pedir(t, "GET", "/readyz", ""); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("readyz sem regras aquecidas: %d, quer 503", w.Code)
 	}
 	if buf.Len() != 0 {

@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"go-concierge/internal/acesso"
+	"github.com/google/uuid"
+
 	"go-concierge/internal/core/administracao/regras"
 	"go-concierge/internal/core/banco"
 	"go-concierge/internal/core/banco/bancotest"
@@ -42,15 +43,13 @@ func novoAmbienteGanchos(t *testing.T, fixa, segredo string) ambienteGanchos {
 	t.Helper()
 	amb := novoAmbienteRotas(t)
 	b := bancotest.Novo(t)
+	for _, empresa := range []string{"adm-a", "adm-b"} {
+		if _, err := b.Pool.Exec(t.Context(), `INSERT INTO channels(id,company_id,channel_type,provider,endpoint_identifier,feature_mode,enabled,root_agent,updated_at) VALUES($1,$2,'WEB','test',$3,'INHERIT',true,'root',now())`, uuid.New(), empresa, empresa); err != nil {
+			t.Fatal(err)
+		}
+	}
 	amb.s.banco, amb.s.regras, amb.s.segredoExportacao = b, regras.NovoPostgres(b.Ent), []byte(segredo)
 	amb.s.implantacao = escopo.Implantacao{AdministradoraFixa: fixa}
-	usuarios := usuariosTeste()
-	usuarios["gestor-a-avancado"] = naAdministradora("gestor_administradora", "adm-a")
-	usuarios["gestor-b-avancado"] = naAdministradora("gestor_administradora", "adm-b")
-	amb.s.acessos = acessosFake{atribuicoes: usuarios, mapeamento: amb.repo, concessoes: map[string][]acesso.Concessao{
-		"gestor-a-avancado": {{AdministradoraID: "adm-a", PapelID: "gestor_administradora", Permissao: acesso.StudioAvancado}},
-		"gestor-b-avancado": {{AdministradoraID: "adm-b", PapelID: "gestor_administradora", Permissao: acesso.StudioAvancado}},
-	}}
 	ligarConsultasParaTeste(t, amb.s)
 	amb.handler = amb.s.rotear(nil)
 	return ambienteGanchos{amb, b}
@@ -74,7 +73,7 @@ func corpoDe[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 
 func (a ambienteGanchos) criar(t *testing.T, corpo string) regraVisao {
 	t.Helper()
-	w := a.pedir(t, "admin", http.MethodPost, "/api/ganchos/regras", corpo)
+	w := a.pedir(t, http.MethodPost, "/api/ganchos/regras", corpo)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("criar regra = %d %s", w.Code, w.Body)
 	}
@@ -83,7 +82,7 @@ func (a ambienteGanchos) criar(t *testing.T, corpo string) regraVisao {
 
 func (a ambienteGanchos) alterar(t *testing.T, id, corpo string) *httptest.ResponseRecorder {
 	t.Helper()
-	return a.pedir(t, "admin", http.MethodPut, "/api/ganchos/regras/"+id, corpo)
+	return a.pedir(t, http.MethodPut, "/api/ganchos/regras/"+id, corpo)
 }
 
 func (a ambienteGanchos) gravadas(t *testing.T) []regras.RegraGravada {
@@ -104,45 +103,9 @@ func (r respostaDeErro) temProblema(codigo string) bool {
 	return slices.ContainsFunc(r.Problemas, func(p problemaJSON) bool { return p.Codigo == codigo })
 }
 
-func TestGanchosRotasExigemPermissao(t *testing.T) {
-	amb := novoAmbienteGanchos(t, "", segredoGanchos)
-	regra := amb.criar(t, regraJSON("Liberação até 22h", "adm-a", ""))
-	alterar := regraJSON("Liberação até 22h", "adm-a", `,"versao":1`)
-	versao := "/api/ganchos/regras/" + regra.ID + "/versoes/1"
-	tests := []struct {
-		usuario, metodo, url, corpo string
-		quer                        int
-	}{
-		{"sem-papel", "GET", "/api/ganchos/fixos", "", 403},
-		{"gestor-a", "GET", "/api/ganchos/fixos", "", 403},
-		{"gestor-a", "GET", "/api/ganchos/regras", "", 403},
-		{"gestor-a", "GET", "/api/ganchos/regras/" + regra.ID, "", 403},
-		{"gestor-a", "POST", "/api/ganchos/regras", regraJSON("Outra", "adm-a", ""), 403},
-		{"gestor-a", "PUT", "/api/ganchos/regras/" + regra.ID, alterar, 403},
-		{"gestor-a", "GET", "/api/ganchos/regras/exportar", "", 403},
-		{"gestor-a", "POST", "/api/ganchos/regras/importar", "{}", 403},
-		{"gestor-a-avancado", "POST", "/api/ganchos/regras", regraJSON("Outra", "adm-a", ""), 403},
-		{"gestor-a-avancado", "PUT", "/api/ganchos/regras/" + regra.ID, alterar, 403},
-		{"gestor-a-avancado", "POST", "/api/ganchos/regras/importar", "{}", 403},
-		{"sem-papel", "GET", versao, "", 403},
-		{"gestor-b", "GET", versao, "", 403},
-		{"gestor-a", "GET", versao, "", 200},
-		{"admin", "GET", versao, "", 200},
-		{"admin", "GET", "/api/ganchos/fixos", "", 200},
-		{"admin", "GET", "/api/ganchos/regras/" + regra.ID, "", 200},
-	}
-	for _, tt := range tests {
-		t.Run(tt.usuario+" "+tt.metodo+" "+tt.url, func(t *testing.T) {
-			if w := amb.pedir(t, tt.usuario, tt.metodo, tt.url, tt.corpo); w.Code != tt.quer {
-				t.Fatalf("status = %d, quer %d: %s", w.Code, tt.quer, w.Body)
-			}
-		})
-	}
-}
-
 func TestGanchosFixosListaOsNomesPorEvento(t *testing.T) {
 	amb := novoAmbienteGanchos(t, "", segredoGanchos)
-	w := amb.pedir(t, "admin", "GET", "/api/ganchos/fixos", "")
+	w := amb.pedir(t, "GET", "/api/ganchos/fixos", "")
 	got := corpoDe[map[string]map[ganchos.NomeDoEvento][]string](t, w)["fixos"]
 	if !slices.Contains(got[ganchos.EventoMensagemRecebida], fixos.EscopoDaConversa) || len(got[ganchos.EventoAntesDeResponder]) == 0 {
 		t.Fatalf("fixos = %v", got)
@@ -171,7 +134,7 @@ func TestGanchosGravacaoRecusada(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.nome, func(t *testing.T) {
-			w := amb.pedir(t, "admin", tt.metodo, tt.url, tt.corpo)
+			w := amb.pedir(t, tt.metodo, tt.url, tt.corpo)
 			resp := corpoDe[respostaDeErro](t, w)
 			if w.Code != tt.status || resp.Codigo != tt.codigo || (tt.problema != "" && !resp.temProblema(tt.problema)) {
 				t.Fatalf("resposta = %d %s, quer %d %s com %s", w.Code, w.Body, tt.status, tt.codigo, tt.problema)
@@ -183,11 +146,11 @@ func TestGanchosGravacaoRecusada(t *testing.T) {
 	}
 }
 
-func TestGanchosGravaComOUsuarioAutenticado(t *testing.T) {
+func TestGanchosGravaSemUsuario(t *testing.T) {
 	amb := novoAmbienteGanchos(t, "", segredoGanchos)
 	criada := amb.criar(t, regraJSON("Liberação até 22h", "adm-a", ""))
-	if criada.AlteradaPor != "admin" || criada.Versao != 1 {
-		t.Fatalf("criada = %+v, quer versão 1 por admin", criada)
+	if criada.AlteradaPor != "" || criada.Versao != 1 {
+		t.Fatalf("criada = %+v, quer versão 1 sem identidade humana", criada)
 	}
 	var definicao map[string]any
 	if err := json.Unmarshal(criada.Definicao, &definicao); err != nil {
@@ -205,21 +168,21 @@ func TestGanchosListaPaginadaComDisparos(t *testing.T) {
 	}
 	todas := amb.gravadas(t)
 	disparo := auditoria.Linha{CriadoEm: time.Now(), Origem: ganchos.OrigemConcierge, Evento: "antes_da_ferramenta",
-		Gancho: "regra", RegraID: todas[0].ID, RegraVersao: 1, Decisao: "bloquear", Motivo: "Liberação fechada agora."}
+		Gancho: "regra", RegraID: todas[0].ID, RegraVersao: 1, Decisao: "bloquear", Motivo: "Liberação fechada agora.", AdministradoraID: "adm-a"}
 	if err := auditoriapg.Gravar(t.Context(), amb.banco, []auditoria.Linha{disparo, disparo}, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	primeira := corpoDe[paginaDeRegras](t, amb.pedir(t, "admin", "GET", "/api/ganchos/regras?limite=2", ""))
+	primeira := corpoDe[paginaDeRegras](t, amb.pedir(t, "GET", "/api/ganchos/regras?administradora=adm-a&limite=2", ""))
 	if len(primeira.Regras) != 2 || primeira.Proximo != todas[1].ID || primeira.Regras[0].Disparos7d != 2 || primeira.Regras[1].Disparos7d != 0 {
 		t.Fatalf("primeira página = %+v", primeira)
 	}
-	segunda := corpoDe[paginaDeRegras](t, amb.pedir(t, "admin", "GET", "/api/ganchos/regras?limite=2&depois="+primeira.Proximo, ""))
+	segunda := corpoDe[paginaDeRegras](t, amb.pedir(t, "GET", "/api/ganchos/regras?administradora=adm-a&limite=2&depois="+primeira.Proximo, ""))
 	if len(segunda.Regras) != 1 || segunda.Regras[0].ID != todas[2].ID || segunda.Proximo != "" {
 		t.Fatalf("segunda página = %+v", segunda)
 	}
 	for _, consulta := range []string{"limite=0", "limite=201", "limite=x", "depois=nao-e-id"} {
-		if w := amb.pedir(t, "admin", "GET", "/api/ganchos/regras?"+consulta, ""); w.Code != http.StatusBadRequest {
+		if w := amb.pedir(t, "GET", "/api/ganchos/regras?"+consulta, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("?%s = %d, quer 400", consulta, w.Code)
 		}
 	}
@@ -227,11 +190,6 @@ func TestGanchosListaPaginadaComDisparos(t *testing.T) {
 
 func TestGanchosVersaoUsaOAlvoDaDefinicaoGravada(t *testing.T) {
 	amb := novoAmbienteGanchos(t, "", segredoGanchos)
-	usuarios := usuariosTeste()
-	usuarios["gestor-condo-101"] = []acesso.Atribuicao{{PapelID: "gestor_administradora", Escopo: acesso.EscopoCondominio("adm-a", "101"), AdministradoraID: "adm-a"}}
-	usuarios["gestor-condo-102"] = []acesso.Atribuicao{{PapelID: "gestor_administradora", Escopo: acesso.EscopoCondominio("adm-a", "102"), AdministradoraID: "adm-a"}}
-	amb.s.acessos = acessosFake{atribuicoes: usuarios, mapeamento: amb.repo}
-	amb.handler = amb.s.rotear(nil)
 	definicao := func(condo, extra string) string {
 		return strings.Replace(regraJSON("Liberação até 22h", "adm-a", extra), `"administradora":"adm-a"`, `"administradora":"adm-a","condominios":["`+condo+`"]`, 1)
 	}
@@ -241,39 +199,41 @@ func TestGanchosVersaoUsaOAlvoDaDefinicaoGravada(t *testing.T) {
 	}
 	base := "/api/ganchos/regras/" + regra.ID + "/versoes/"
 	tests := []struct {
-		usuario, versao string
-		quer            int
+		versao string
+		quer   int
 	}{
-		{"gestor-condo-101", "1", 200},
-		{"gestor-condo-101", "2", 403},
-		{"gestor-condo-102", "1", 403},
-		{"gestor-condo-102", "2", 200},
-		{"admin", "9", 404},
-		{"admin", "zero", 400},
+		{"1", 200},
+		{"2", 200},
+		{"9", 404},
+		{"zero", 400},
 	}
 	for _, tt := range tests {
-		t.Run(tt.usuario+" v"+tt.versao, func(t *testing.T) {
-			if w := amb.pedir(t, tt.usuario, "GET", base+tt.versao, ""); w.Code != tt.quer {
+		t.Run("v"+tt.versao, func(t *testing.T) {
+			if w := amb.pedir(t, "GET", base+tt.versao, ""); w.Code != tt.quer {
 				t.Fatalf("status = %d, quer %d: %s", w.Code, tt.quer, w.Body)
 			}
 		})
 	}
-	v1 := corpoDe[map[string]any](t, amb.pedir(t, "gestor-condo-101", "GET", base+"1", ""))
-	if v1["alterada_por"] != "admin" || !strings.Contains(fmt.Sprint(v1["definicao"]), "101") {
+	v1 := corpoDe[map[string]any](t, amb.pedir(t, "GET", base+"1", ""))
+	if !strings.Contains(fmt.Sprint(v1["definicao"]), "101") {
 		t.Fatalf("versão 1 = %v", v1)
+	}
+	v2 := corpoDe[map[string]any](t, amb.pedir(t, "GET", base+"2", ""))
+	if !strings.Contains(fmt.Sprint(v2["definicao"]), "102") {
+		t.Fatalf("versão 2 = %v", v2)
 	}
 }
 
 func (a ambienteGanchos) exportar(t *testing.T, consulta string) arquivoDeRegras {
 	t.Helper()
-	w := a.pedir(t, "admin", "GET", "/api/ganchos/regras/exportar"+consulta, "")
+	w := a.pedir(t, "GET", "/api/ganchos/regras/exportar"+consulta, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("exportar = %d %s", w.Code, w.Body)
 	}
 	return corpoDe[arquivoDeRegras](t, w)
 }
 
-func (a ambienteGanchos) importar(t *testing.T, usuario string, arquivo any) *httptest.ResponseRecorder {
+func (a ambienteGanchos) importar(t *testing.T, arquivo any) *httptest.ResponseRecorder {
 	t.Helper()
 	corpo, ok := arquivo.(string)
 	if !ok {
@@ -283,7 +243,7 @@ func (a ambienteGanchos) importar(t *testing.T, usuario string, arquivo any) *ht
 		}
 		corpo = string(bruto)
 	}
-	return a.pedir(t, usuario, "POST", "/api/ganchos/regras/importar", corpo)
+	return a.pedir(t, "POST", "/api/ganchos/regras/importar", corpo)
 }
 
 func TestGanchosExportarEImportarNumaImplantacaoDedicada(t *testing.T) {
@@ -294,7 +254,7 @@ func TestGanchosExportarEImportarNumaImplantacaoDedicada(t *testing.T) {
 	destino := novoAmbienteGanchos(t, "adm-a", segredoGanchos)
 
 	for rodada := 1; rodada <= 2; rodada++ {
-		if w := destino.importar(t, "construtor-a", arquivo); w.Code != http.StatusOK {
+		if w := destino.importar(t, arquivo); w.Code != http.StatusOK {
 			t.Fatalf("importar rodada %d = %d %s", rodada, w.Code, w.Body)
 		}
 	}
@@ -304,7 +264,7 @@ func TestGanchosExportarEImportarNumaImplantacaoDedicada(t *testing.T) {
 		t.Fatalf("importadas = %d, quer %d", len(importadas), len(esperadas))
 	}
 	for i, imp := range importadas {
-		if imp.ID != esperadas[i].ID || imp.Versao != 2 || imp.AlteradaPor != "construtor-a" || !jsonIgual(t, imp.Definicao, esperadas[i].Definicao) {
+		if imp.ID != esperadas[i].ID || imp.Versao != 2 || imp.AlteradaPor != "" || !jsonIgual(t, imp.Definicao, esperadas[i].Definicao) {
 			t.Errorf("regra %d = %+v, quer a mesma de origem na versão 2 (importada duas vezes)", i, imp)
 		}
 	}
@@ -363,7 +323,7 @@ func TestGanchosImportarRecusaSemGravarNada(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.nome, func(t *testing.T) {
 			destino := novoAmbienteGanchos(t, "adm-a", tt.segredoDestino)
-			w := destino.importar(t, "construtor-a", tt.arquivo)
+			w := destino.importar(t, tt.arquivo)
 			resp := corpoDe[respostaDeErro](t, w)
 			if w.Code != tt.status || resp.Codigo != tt.codigo || (tt.problema != "" && !resp.temProblema(tt.problema)) {
 				t.Fatalf("resposta = %d %.300s, quer %d %s com %s", w.Code, w.Body, tt.status, tt.codigo, tt.problema)
@@ -378,7 +338,7 @@ func TestGanchosImportarRecusaSemGravarNada(t *testing.T) {
 func TestGanchosExportarEImportarSemSegredoRecusam(t *testing.T) {
 	amb := novoAmbienteGanchos(t, "", "")
 	for _, pedido := range []struct{ metodo, url string }{{"GET", "/api/ganchos/regras/exportar"}, {"POST", "/api/ganchos/regras/importar"}} {
-		if w := amb.pedir(t, "admin", pedido.metodo, pedido.url, "{}"); w.Code != http.StatusServiceUnavailable {
+		if w := amb.pedir(t, pedido.metodo, pedido.url, "{}"); w.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s %s = %d, quer 503", pedido.metodo, pedido.url, w.Code)
 		}
 	}
@@ -411,7 +371,7 @@ func TestGanchosExportarPorAdministradoraParaAImplantacaoDedicada(t *testing.T) 
 	arquivo := origem.exportar(t, "?administradora=adm-a")
 	destino := novoAmbienteGanchos(t, "adm-a", segredoGanchos)
 
-	if w := destino.importar(t, "construtor-a", arquivo); w.Code != http.StatusOK {
+	if w := destino.importar(t, arquivo); w.Code != http.StatusOK {
 		t.Fatalf("importar = %d %s", w.Code, w.Body)
 	}
 
@@ -435,24 +395,11 @@ func TestGanchosExportacaoNaImplantacaoDedicadaUsaAFixa(t *testing.T) {
 // O admin da Superlógica entra: o modelo de acesso o permite na administradora fixa
 // (acesso_test: "admin superlogica permitido em A com fixa A"), e ele ainda precisa do
 // arquivo assinado.
-func TestGanchosImportarNaImplantacaoDedicadaExigeStudioAvancadoNaFixa(t *testing.T) {
+func TestGanchosImportarNaImplantacaoDedicada(t *testing.T) {
 	destino := novoAmbienteGanchos(t, "adm-a", segredoGanchos)
 	arquivo := assinado(t, segredoGanchos, regraJSON("Liberação até 22h", "adm-a", ""))
-	tests := []struct {
-		usuario string
-		quer    int
-	}{
-		{"gestor-a", 403},
-		{"gestor-b-avancado", 403},
-		{"gestor-a-avancado", 200},
-		{"admin", 200},
-	}
-	for _, tt := range tests {
-		t.Run(tt.usuario, func(t *testing.T) {
-			if w := destino.importar(t, tt.usuario, arquivo); w.Code != tt.quer {
-				t.Fatalf("status = %d, quer %d: %s", w.Code, tt.quer, w.Body)
-			}
-		})
+	if w := destino.importar(t, arquivo); w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
 }
 
@@ -460,13 +407,11 @@ func TestGanchosImportarNaImplantacaoDedicadaExigeStudioAvancadoNaFixa(t *testin
 // lá para quem tem ganchos.historico na administradora fixa.
 func TestGanchosVersaoDeRegraGlobalNaImplantacaoDedicada(t *testing.T) {
 	destino := novoAmbienteGanchos(t, "adm-a", segredoGanchos)
-	if w := destino.importar(t, "construtor-a", assinado(t, segredoGanchos, regraJSON("Regra de todos", "", ""))); w.Code != http.StatusOK {
+	if w := destino.importar(t, assinado(t, segredoGanchos, regraJSON("Regra de todos", "", ""))); w.Code != http.StatusOK {
 		t.Fatalf("importar = %d %s", w.Code, w.Body)
 	}
 	url := "/api/ganchos/regras/" + destino.gravadas(t)[0].ID + "/versoes/1"
-	for usuario, quer := range map[string]int{"gestor-a": 200, "gestor-b": 403} {
-		if w := destino.pedir(t, usuario, "GET", url, ""); w.Code != quer {
-			t.Errorf("%s = %d, quer %d: %s", usuario, w.Code, quer, w.Body)
-		}
+	if w := destino.pedir(t, "GET", url, ""); w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
 }

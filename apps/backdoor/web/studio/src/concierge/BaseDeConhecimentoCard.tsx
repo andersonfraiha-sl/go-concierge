@@ -59,7 +59,7 @@ function LinhaDeDocumento({ arquivo, emExclusao, onExcluir }: ItemDaLista): Reac
       <Typography variant="body2" color="textSecondary">
         {extensaoDe(arquivo.caminho)} · {formatarTamanho(arquivo.bytes)}
       </Typography>
-      {onExcluir && <BotaoExcluir nome={nome} emExclusao={emExclusao} onExcluir={onExcluir} />}
+      <BotaoExcluir nome={nome} emExclusao={emExclusao} onExcluir={onExcluir} />
     </Paper>
   );
 }

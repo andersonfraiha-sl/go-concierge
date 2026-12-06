@@ -1,8 +1,6 @@
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress } from '@mui/material';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from 'react';
-import { usePodeEditar } from '@/acesso/eu';
 import { AvisoDeConflito } from '@/copiloto/AvisoDeConflito';
 import { useCopiloto } from '@/copiloto/CopilotoProvider';
 import { useContextoDaTela } from '@/copiloto/useContextoDaTela';
@@ -54,32 +52,6 @@ export function FluxoAba({ nome }: Props): ReactNode {
   return <EditorDeFluxo key={nome} nome={nome} lido={lido.data} />;
 }
 
-/** Faixa no topo do canvas quando o gestor só pode ver o passo a passo, não editá-lo. */
-function AvisoDeSoLeitura(): ReactNode {
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 1.5,
-        mb: 2.5,
-        py: 1.25,
-        px: 2,
-        bgcolor: 'background.paper',
-        border: 1,
-        borderColor: 'divider',
-        borderRadius: RAIO.painel,
-      }}
-    >
-      <LockOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
-      <Typography variant="body2" sx={{ color: 'text.strong' }}>
-        Você vê o passo a passo como gestor. Para mudar, fale com quem constrói as skills ou peça ao
-        Copiloto uma explicação.
-      </Typography>
-    </Box>
-  );
-}
-
 function FalhaDoFluxo({ erro, onTentarDeNovo }: { erro: Error; onTentarDeNovo: () => void }) {
   if (ehSemFluxo(erro)) {
     return <EmptyState frase="Esta skill não tem fluxo: ela responde pela base de conhecimento." />;
@@ -95,7 +67,6 @@ type EditorProps = { nome: string; lido: FluxoLido };
 
 function EditorDeFluxo({ nome, lido }: EditorProps): ReactNode {
   const [fluxo, setFluxo] = useState<Fluxo>(lido.fluxo);
-  const editavel = usePodeEditar('skills.editar_fluxo');
   const catalogo = useCatalogoDeFerramentas();
   const { locais, problemas, setProblemasDoServidor } = useProblemasDoFluxo(fluxo, lido.problemas);
   const salvamento = useSalvamentoDoFluxo({
@@ -124,7 +95,6 @@ function EditorDeFluxo({ nome, lido }: EditorProps): ReactNode {
         onUsarONovo={salvamento.sincronia.usarONovo}
       />
       <BarraDoFluxo
-        editavel={editavel}
         totalDePassos={fluxo.blocos.length}
         problemas={problemas}
         doFluxoTodo={problemas.filter((p) => p.blocoId === undefined)}
@@ -136,7 +106,6 @@ function EditorDeFluxo({ nome, lido }: EditorProps): ReactNode {
         fluxo={fluxo}
         problemas={problemas}
         catalogo={catalogo}
-        editavel={editavel}
         edicao={edicao}
         onMudarFluxo={setFluxo}
       />
@@ -247,14 +216,13 @@ type PropsDoCanvas = {
   fluxo: Fluxo;
   problemas: ProblemaFluxo[];
   catalogo: CatalogoDeFerramentas;
-  editavel: boolean;
   edicao: ReturnType<typeof useEdicaoDosBlocos>;
   onMudarFluxo: Dispatch<SetStateAction<Fluxo>>;
 };
 
 // por que: monta canvas e painel lado a lado; o que tem de lógica já saiu para os hooks acima.
 function CanvasEPainel(props: PropsDoCanvas): ReactNode {
-  const { nome, fluxo, problemas, catalogo, editavel, edicao, onMudarFluxo } = props;
+  const { nome, fluxo, problemas, catalogo, edicao, onMudarFluxo } = props;
   const { alvosRealcados } = useCopiloto();
   const realcados = useMemo(() => blocosRealcados(alvosRealcados, nome), [alvosRealcados, nome]);
   const tituloDaFerramenta = useTituloDaFerramenta(catalogo);
@@ -274,12 +242,11 @@ function CanvasEPainel(props: PropsDoCanvas): ReactNode {
       }}
     >
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        {!editavel && <AvisoDeSoLeitura />}
         <FluxoCanvas
           fluxo={fluxo}
           problemas={problemas}
           selecionado={edicao.selecionado}
-          editavel={editavel}
+          editavel
           tituloDaFerramenta={tituloDaFerramenta}
           tituloDaInformacao={tituloDaInformacao}
           realcados={realcados}
@@ -293,7 +260,7 @@ function CanvasEPainel(props: PropsDoCanvas): ReactNode {
         bloco={blocoSelecionado}
         problemas={problemas}
         catalogo={catalogo}
-        editavel={editavel}
+        editavel
         onMudarFluxo={onMudarFluxo}
         onExcluir={edicao.excluir}
       />

@@ -6,21 +6,11 @@ import { StudioLayout } from '@/app/StudioLayout';
 import { json, responderCom } from '@/test/fetchFalso';
 import { renderComProvedores } from '@/test/render';
 
-const eu = {
-  id: 'u1',
-  nome: 'Ana',
-  papel: 'construtor',
-  permissoes: ['skills.criar', 'skills.editar_textos', 'condominios.habilitar'],
-  administradoraId: null,
-  dev: false,
-};
-
 type Rotas = Parameters<typeof responderCom>[0];
 
 function montar(propostas: unknown[], rotas: Rotas) {
   localStorage.setItem('studio.copilotoAberto', 'true');
   const fetchFalso = responderCom({
-    'GET /api/eu': () => json(eu),
     'GET /api/copiloto/estado': () => json({ disponivel: true }),
     'POST /api/copiloto': () => json({ mensagem: 'Confere:', propostas, recusas: [] }),
     ...rotas,

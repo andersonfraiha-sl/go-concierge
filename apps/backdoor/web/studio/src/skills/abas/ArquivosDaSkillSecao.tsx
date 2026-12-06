@@ -1,7 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, Typography } from '@mui/material';
 import { type ReactNode, useState } from 'react';
-import { usePodeEditar } from '@/acesso/eu';
 import { type Arquivo, useAgente } from '@/catalogo/contratos';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -15,7 +14,6 @@ type AgenteCarregado = NonNullable<ReturnType<typeof useAgente>['data']>['agente
 
 export type ContextoDoArquivo = {
   caminhoDoAgente: string;
-  editavel: boolean;
   herdado: boolean;
   descartar: boolean;
   onExcluir: () => void;
@@ -49,7 +47,6 @@ export function ArquivosDaSkillSecao({
   renderArquivo,
 }: Props): ReactNode {
   const agente = useAgente(caminho);
-  const editavel = usePodeEditar('skills.editar_textos');
   const { proprios, herdados } = agente.data
     ? selecionar(agente.data.agente)
     : { proprios: [], herdados: [] };
@@ -57,7 +54,7 @@ export function ArquivosDaSkillSecao({
   const [criando, setCriando] = useState(false);
   const [excluindo, setExcluindo] = useState<string | null>(null);
 
-  const botaoNovo = editavel && (
+  const botaoNovo = (
     <Button
       size="small"
       variant="outlined"
@@ -77,7 +74,6 @@ export function ArquivosDaSkillSecao({
 
   const contexto = (arquivo: Arquivo, herdado: boolean): ContextoDoArquivo => ({
     caminhoDoAgente: caminho,
-    editavel,
     herdado,
     descartar: emExclusao === arquivo.caminho,
     onExcluir: () => setExcluindo(arquivo.caminho),

@@ -2,7 +2,6 @@ import { Box, Paper, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { usePodeEditar } from '@/acesso/eu';
 import { chaveDoArquivo, salvarArquivoVersionado, useArquivo } from '@/catalogo/contratos';
 import { AvisoDeConflito } from '@/copiloto/AvisoDeConflito';
 import { useEdicaoSobOServidor } from '@/copiloto/useEdicaoSobOServidor';
@@ -35,7 +34,6 @@ function Editor({
   conteudo,
   versao,
 }: Props & { conteudo: string; versao: string }): ReactNode {
-  const editavel = usePodeEditar('skills.editar_textos');
   const cliente = useQueryClient();
   const [retomar, setRetomar] = useState(false);
   const { control, reset } = useForm({ defaultValues: { texto: conteudo } });
@@ -84,7 +82,7 @@ function Editor({
         <Typography variant="subtitle2" sx={{ flex: 1 }}>
           Memória do morador
         </Typography>
-        {editavel && <SaveIndicator estado={estado} onTentarDeNovo={() => void tentarDeNovo()} />}
+        <SaveIndicator estado={estado} onTentarDeNovo={() => void tentarDeNovo()} />
       </Box>
       <AvisoDeConflito
         conflito={sincronia.conflito}
@@ -97,7 +95,7 @@ function Editor({
           setRetomar(true);
         }}
       />
-      <CampoRico control={control} name="texto" rotulo="Memória do morador" editavel={editavel} />
+      <CampoRico control={control} name="texto" rotulo="Memória do morador" editavel />
     </Paper>
   );
 }

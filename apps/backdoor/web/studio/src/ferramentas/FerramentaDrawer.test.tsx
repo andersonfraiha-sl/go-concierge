@@ -28,7 +28,7 @@ function abrirDrawer(inicial: Ferramenta) {
     },
   });
   const resultado = renderComProvedores(
-    <FerramentaDrawer ferramenta={inicial} skills={[]} podeEditar onFechar={() => {}} />,
+    <FerramentaDrawer ferramenta={inicial} skills={[]} onFechar={() => {}} />,
   );
   return { ...resultado, chamadas };
 }

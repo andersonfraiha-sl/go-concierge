@@ -18,7 +18,6 @@ import (
 	"go-concierge/internal/escopo"
 	atende "go-concierge/internal/harness/atendimento"
 	"go-concierge/internal/harness/memoria"
-	"go-concierge/internal/identidade"
 )
 
 const rotaLerMemoria = "/interno/dados/v1/memorias/ler"
@@ -126,7 +125,7 @@ func NovasMemorias(cliente *Cliente) *MemoriasRoteadas {
 }
 
 func (s *MemoriasRoteadas) Ler(ctx context.Context, c escopo.Contato) (memoria.Memoria, error) {
-	if _, ok := identidade.Usuario(ctx); ok {
+	if s.cliente.administrativo || s.cliente.integracao {
 		res, err := s.cliente.contatoAdmin(ctx, pedidoContatoAdmin{Recurso: "memoria", Acao: "ler", Contato: c})
 		if err != nil {
 			return memoria.Memoria{}, err
@@ -141,7 +140,7 @@ func (s *MemoriasRoteadas) Ler(ctx context.Context, c escopo.Contato) (memoria.M
 }
 
 func (s *MemoriasRoteadas) Gravar(ctx context.Context, c escopo.Contato, m memoria.Memoria) error {
-	if _, ok := identidade.Usuario(ctx); ok {
+	if s.cliente.administrativo || s.cliente.integracao {
 		normalizada, err := memoria.ParaTransporte(c, m)
 		if err != nil {
 			return errors.Join(atende.ErrGravacaoNaoAplicada, err)
@@ -153,7 +152,7 @@ func (s *MemoriasRoteadas) Gravar(ctx context.Context, c escopo.Contato, m memor
 }
 
 func (s *MemoriasRoteadas) Listar(ctx context.Context, empresa string) ([]memoria.Memoria, error) {
-	if _, ok := identidade.Usuario(ctx); !ok {
+	if !s.cliente.administrativo && !s.cliente.integracao {
 		return nil, atende.ErrEscopoSessao
 	}
 	res, err := s.cliente.contatoAdmin(ctx, pedidoContatoAdmin{Recurso: "memoria", Acao: "listar", Empresa: empresa})

@@ -1,24 +1,6 @@
-import type { Eu } from '@/acesso/eu';
 import { json } from '@/test/fetchFalso';
 
 // Fixtures montadas pelos structs de internal/admin e cmd/okf-admin (slices nil viram null).
-export const construtor: Eu = {
-  id: 'admin-superlogica',
-  nome: 'Ana',
-  papel: 'admin_superlogica',
-  permissoes: ['condominios.habilitar', 'condominios.editar', 'administradoras.editar'],
-  administradoraId: null,
-  dev: true,
-};
-
-export const gestor: Eu = {
-  id: 'gestor-exemplo',
-  nome: 'Bia',
-  papel: 'gestor_administradora',
-  permissoes: ['condominios.habilitar'],
-  administradoraId: 'adm-exemplo',
-  dev: false,
-};
 
 export const estadoFalso = {
   mapeamento: {
@@ -144,8 +126,7 @@ export const skillsFalsas = {
   ],
 };
 
-export const rotasBase = (eu: Eu) => ({
-  'GET /api/eu': () => json(eu),
+export const rotasBase = () => ({
   'GET /api/admin/estado': () => json(estadoFalso),
   'GET /api/skills': () => json(skillsFalsas),
 });
