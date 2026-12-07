@@ -44,6 +44,7 @@ params:
     title: Telefone do visitante
     ask: Qual o telefone do visitante (com DDD)?
     type: phone
+    phone_lengths: [11, 13]
 steps:
   - resource: gruvi.bff.building-operation.get-company-by-document-controller-handle
     save_as: condominio

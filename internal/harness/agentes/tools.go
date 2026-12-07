@@ -794,7 +794,7 @@ func normalizarTelefonesVisitantes(params map[string]any) {
 		}
 		phone, ok := m["mobile_number"].(string)
 		if ok {
-			m["mobile_number"] = pedidos.NormalizarTelefoneVisitante(phone)
+			m["mobile_number"] = pedidos.NormalizarTelefone(phone)
 		}
 	}
 }

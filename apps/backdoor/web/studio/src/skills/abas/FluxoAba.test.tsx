@@ -506,6 +506,21 @@ describe('FluxoAba', () => {
     expect(await screen.findByText('Telefone')).toBeInTheDocument();
   });
 
+  it('prioriza o tipo explícito sobre validate phone', async () => {
+    const campo = {
+      nome: 'telefone',
+      titulo: 'Contato',
+      pergunta: 'Qual o contato?',
+      tipo: 'text',
+      extra: { validate: 'phone' },
+    };
+    const legado = { ...fixture, fluxo: { ...fixture.fluxo, informacoes: [campo] } };
+    responderCom(rotas(gestor, { 'GET /api/skills/agendar-mudanca/fluxo': () => json(legado) }));
+    montar();
+    expect((await screen.findAllByText('Texto curto')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Telefone')).not.toBeInTheDocument();
+  });
+
   it('showsSidebarInformationAsPlainTextForGestor', async () => {
     responderCom(rotas(gestor));
     montar();

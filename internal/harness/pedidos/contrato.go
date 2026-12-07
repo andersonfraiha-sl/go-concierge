@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -33,6 +34,7 @@ type Slot struct {
 	AutoFirstIf   string         `json:"auto_first_if,omitempty"`
 	AskIfSingleIf string         `json:"ask_if_single_if,omitempty"`
 	Strict        bool           `json:"strict,omitempty"`
+	PhoneLengths  []int          `json:"phone_lengths,omitempty"`
 }
 
 // Passo é um passo do caso.yaml já interpretado.
@@ -178,7 +180,7 @@ func (ct *Contrato) TemFormulario() bool {
 }
 
 func slotDeParam(p okf.CasoParam) *Slot {
-	s := &Slot{Nome: p.Name, Titulo: p.Title, Pergunta: p.Ask, Tipo: strings.ToLower(strings.TrimSpace(p.Type)), Obrigatorio: p.Required == nil || *p.Required, Reuse: p.Reuse}
+	s := &Slot{Nome: p.Name, Titulo: p.Title, Pergunta: p.Ask, Tipo: strings.ToLower(strings.TrimSpace(p.Type)), Obrigatorio: p.Required == nil || *p.Required, Reuse: p.Reuse, PhoneLengths: p.PhoneLengths}
 	if s.Tipo == "" {
 		s.Tipo = "text"
 		if strings.EqualFold(strings.TrimSpace(p.Validate), "phone") {
@@ -286,6 +288,10 @@ func (s *Slot) Validar(v any, opcoes []Opcao) (valor any, rotulo string, motivo 
 		d := naoDigitos.ReplaceAllString(texto, "")
 		if len(d) < 10 || len(d) > 13 {
 			return nil, "", "telefone com DDD (10 a 13 dígitos)"
+		}
+		d = NormalizarTelefone(d)
+		if len(s.PhoneLengths) > 0 && !slices.Contains(s.PhoneLengths, len(d)) {
+			return nil, "", "telefone com DDD válido"
 		}
 		return d, texto, ""
 	case "checkbox":

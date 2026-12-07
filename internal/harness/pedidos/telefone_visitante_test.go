@@ -29,8 +29,9 @@ func TestTelefoneVisitanteContrato(t *testing.T) {
 		{"121234567890", "121234567890", false},
 		{"5511987654321", "5511987654321", true},
 	} {
-		if obtido := NormalizarTelefoneVisitante(teste.entrada); obtido != teste.normalizado || telefoneVisitanteValido(teste.entrada) != teste.valido {
-			t.Fatalf("telefone %q: normalizado=%q, válido=%v", teste.entrada, obtido, telefoneVisitanteValido(teste.entrada))
+		_, _, motivo := (&Slot{Tipo: "phone", PhoneLengths: []int{11, 13}}).Validar(teste.entrada, nil)
+		if obtido := NormalizarTelefone(teste.entrada); obtido != teste.normalizado || (motivo == "") != teste.valido {
+			t.Fatalf("telefone %q: normalizado=%q, motivo=%q", teste.entrada, obtido, motivo)
 		}
 	}
 }
@@ -48,7 +49,7 @@ func TestTelefonePersistidoReabreSomenteInvalido(t *testing.T) {
 			if saida.Slot != slot.Nome || p.Confirmacao != nil || p.Valores["outro"] != "preservado" {
 				t.Fatalf("pedido inválido: saída=%+v pedido=%+v", saida, p)
 			}
-		} else if saida.Tipo != "concluido" || p.Valores[slot.Nome] != teste.telefone || p.Origens[slot.Nome] != OrigemMorador || p.Confirmacao.Resposta != "sim" {
+		} else if saida.Tipo != "concluido" || p.Valores[slot.Nome] != NormalizarTelefone(teste.telefone) || p.Rotulos[slot.Nome] != teste.telefone || p.Origens[slot.Nome] != OrigemMorador || p.Confirmacao.Resposta != "sim" {
 			t.Fatalf("pedido válido alterado: saída=%+v pedido=%+v", saida, p)
 		}
 	}
