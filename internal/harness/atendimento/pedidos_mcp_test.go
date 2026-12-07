@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +110,29 @@ func extratorVisitaMCP() pedidos.Extrator {
 	})
 }
 
+func extratorVisitaComTelefoneDaMensagem() (pedidos.Extrator, *string) {
+	telefone := regexp.MustCompile(`«tel:\d+»|(?:\+?\d[\d ()-]{1,}\d)`)
+	mascarado := ""
+	extrator := extratorPedidosFunc(func(ctx context.Context, entrada pedidos.Entrada) (pedidos.Extracao, error) {
+		marcador := telefone.FindString(entrada.Mensagem)
+		if strings.HasPrefix(marcador, "«tel:") {
+			mascarado = marcador
+		}
+		if strings.Contains(entrada.Mensagem, "liberar Ana Souza") {
+			valores := map[string]any{"visitante_nome": "Ana Souza", "data_visita": "2026-10-28", "categoria_motivo": "GUEST"}
+			if marcador != "" {
+				valores["visitante_telefone"] = strings.TrimSpace(marcador)
+			}
+			return pedidos.Extracao{Pedidos: []pedidos.PedidoExtraido{{Caso: "liberacao_visitante", Valores: valores}}}, nil
+		}
+		if marcador != "" {
+			return pedidos.Extracao{Pedidos: []pedidos.PedidoExtraido{{Caso: "liberacao_visitante", Valores: map[string]any{"visitante_telefone": strings.TrimSpace(marcador)}}}}, nil
+		}
+		return (pedidos.Regras{}).Extrair(ctx, entrada)
+	})
+	return extrator, &mascarado
+}
+
 func servicoComMCPFluxo(t *testing.T) (*Servico, *mcpFluxoFalso) {
 	t.Helper()
 	svc, _, _ := servicoComPedidos(t)
@@ -122,6 +146,19 @@ func fixarAgoraDoFluxo(t *testing.T) {
 	original := pedidos.Agora
 	pedidos.Agora = func() time.Time { return time.Date(2026, 10, 29, 0, 30, 0, 0, time.UTC) }
 	t.Cleanup(func() { pedidos.Agora = original })
+}
+
+func conferirEscritaVisitante(t *testing.T, fake *mcpFluxoFalso, telefone string) {
+	t.Helper()
+	args := fake.argsPorNome["gruvi.bff.building-operation.create-visit-controller-handle"]
+	visitors, _ := args["visitors"].([]any)
+	var mobile any
+	if len(visitors) > 0 {
+		mobile = visitors[0].(map[string]any)["mobile_number"]
+	}
+	if fake.tentativasVisita != 1 || fake.escritasVisita != 1 || mobile != telefone {
+		t.Fatalf("deve haver uma única escrita com telefone %q: tentativas=%d escritas=%d visitors=%+v args=%+v", telefone, fake.tentativasVisita, fake.escritasVisita, visitors, args)
+	}
 }
 
 func TestCasoRealListaUnidadesPeloMCP(t *testing.T) {
@@ -274,6 +311,90 @@ func TestCasoRealVisitanteConfirmaEEscreveUmaVezPeloMotor(t *testing.T) {
 	}
 	if _, ok := args["visitors"].([]any); !ok {
 		t.Fatalf("visitors deve chegar como lista: %+v", args)
+	}
+}
+
+func TestCasoRealVisitanteTelefoneInvalidoNaEntradaMantemPendenciaEPodeSerCorrigido(t *testing.T) {
+	fixarAgoraDoFluxo(t)
+	svc, fake := servicoComMCPFluxo(t)
+	svc.ExtratorPedidos, _ = extratorVisitaComTelefoneDaMensagem()
+	sess := falar(t, svc, "mcp-visita-telefone-1", "quero liberar Ana Souza 123 hoje")
+	if !strings.Contains(ultimoConcierge(sess).Texto, "telefone") || fake.tentativasVisita != 0 {
+		t.Fatalf("telefone curto informado na mensagem inicial deve manter a pendência e impedir a escrita: resposta=%q tentativas=%d", ultimoConcierge(sess).Texto, fake.tentativasVisita)
+	}
+	svcRetomado, fakeRetomado := servicoComMCPFluxo(t)
+	svcRetomado.Pedidos = svc.Pedidos
+	extrator, marcador := extratorVisitaComTelefoneDaMensagem()
+	svcRetomado.ExtratorPedidos = extrator
+	sess = falar(t, svcRetomado, "mcp-visita-telefone-2", "(11) 90000-0001")
+	if !strings.HasPrefix(*marcador, "«tel:") || !strings.Contains(ultimoConcierge(sess).Texto, "Confirma a liberação") || fake.tentativasVisita != 0 || fakeRetomado.tentativasVisita != 0 {
+		t.Fatalf("telefone válido respondido à pendência retomada deve chegar à confirmação sem escrita: resposta=%q tentativas iniciais=%d", ultimoConcierge(sess).Texto, fake.tentativasVisita)
+	}
+	sess = falar(t, svcRetomado, "mcp-visita-telefone-3", "sim")
+	conferirEscritaVisitante(t, fakeRetomado, "5511900000001")
+	if !strings.Contains(ultimoConcierge(sess).Texto, "Prontinho") {
+		t.Fatalf("após confirmação a visita deve concluir: resposta=%q", ultimoConcierge(sess).Texto)
+	}
+}
+
+func TestCasoRealVisitanteTelefoneValidoNaMensagemInicialRestauraMascaraAntesDaConfirmacao(t *testing.T) {
+	fixarAgoraDoFluxo(t)
+	svc, fake := servicoComMCPFluxo(t)
+	extrator, marcador := extratorVisitaComTelefoneDaMensagem()
+	svc.ExtratorPedidos = extrator
+	sess := falar(t, svc, "mcp-visita-telefone-inicial", "quero liberar Ana Souza (11) 90000-0001 hoje")
+	if !strings.HasPrefix(*marcador, "«tel:") || !strings.Contains(ultimoConcierge(sess).Texto, "Confirma a liberação") || fake.tentativasVisita != 0 {
+		t.Fatalf("telefone mascarado na entrada deve chegar à confirmação sem escrita: resposta=%q tentativas=%d", ultimoConcierge(sess).Texto, fake.tentativasVisita)
+	}
+	sess = falar(t, svc, "mcp-visita-telefone-inicial-sim", "sim")
+	conferirEscritaVisitante(t, fake, "5511900000001")
+	if !strings.Contains(ultimoConcierge(sess).Texto, "Prontinho") {
+		t.Fatalf("telefone inicial deve concluir após sim: resposta=%q", ultimoConcierge(sess).Texto)
+	}
+}
+
+func TestCasoRealVisitanteSimRevalidaTelefoneLegadoCurtoAntesDeEscrever(t *testing.T) {
+	fixarAgoraDoFluxo(t)
+	svc, fake := servicoComMCPFluxo(t)
+	extrator, _ := extratorVisitaComTelefoneDaMensagem()
+	svc.ExtratorPedidos = extrator
+	sess := falar(t, svc, "mcp-visita-legado-1", "quero liberar Ana Souza (11) 90000-0001 hoje")
+	if !strings.Contains(ultimoConcierge(sess).Texto, "Confirma a liberação") || fake.tentativasVisita != 0 {
+		t.Fatalf("pedido deve chegar à confirmação sem escrita: resposta=%q tentativas=%d", ultimoConcierge(sess).Texto, fake.tentativasVisita)
+	}
+	cart, err := svc.Pedidos.Ler(context.Background(), sess.contato())
+	if err != nil || len(cart.Abertos()) != 1 {
+		t.Fatalf("pedido confirmado deve estar persistido: erro=%v pedidos=%+v", err, cart.Pedidos)
+	}
+	pedido := cart.Abertos()[0]
+	confirmacaoAnterior := pedido.Confirmacao
+	if confirmacaoAnterior == nil {
+		t.Fatal("pedido deve ter confirmação persistida antes da simulação do legado")
+	}
+	pedido.Valores["visitante_telefone"] = "123"
+	if err := svc.Pedidos.Gravar(context.Background(), sess.contato(), cart); err != nil {
+		t.Fatalf("gravar telefone legado curto: %v", err)
+	}
+	persistido, err := svc.Pedidos.Ler(context.Background(), sess.contato())
+	if err != nil || len(persistido.Abertos()) != 1 || persistido.Abertos()[0].Confirmacao == nil || persistido.Abertos()[0].Confirmacao.Texto != confirmacaoAnterior.Texto || string(persistido.Abertos()[0].Confirmacao.Valores) != string(confirmacaoAnterior.Valores) {
+		t.Fatalf("alterar somente o telefone legado deve preservar a confirmação gravada: erro=%v pedidos=%+v", err, persistido.Pedidos)
+	}
+	sess = falar(t, svc, "mcp-visita-legado-sim-antigo", "sim")
+	if !strings.Contains(strings.ToLower(ultimoConcierge(sess).Texto), "telefone") || fake.tentativasVisita != 0 || fake.escritasVisita != 0 {
+		t.Fatalf("sim da confirmação antiga deve reabrir telefone sem chamar a escrita: resposta=%q tentativas=%d escritas=%d", ultimoConcierge(sess).Texto, fake.tentativasVisita, fake.escritasVisita)
+	}
+	cart, err = svc.Pedidos.Ler(context.Background(), sess.contato())
+	if err != nil || len(cart.Abertos()) != 1 || cart.Abertos()[0].Confirmacao != nil {
+		t.Fatalf("telefone inválido deve invalidar a confirmação antiga: erro=%v pedidos=%+v", err, cart.Pedidos)
+	}
+	sess = falar(t, svc, "mcp-visita-legado-telefone-corrigido", "(11) 90000-0001")
+	if !strings.Contains(ultimoConcierge(sess).Texto, "Confirma a liberação") || fake.tentativasVisita != 0 || fake.escritasVisita != 0 {
+		t.Fatalf("telefone corrigido exige nova confirmação e ainda não escreve: resposta=%q tentativas=%d escritas=%d", ultimoConcierge(sess).Texto, fake.tentativasVisita, fake.escritasVisita)
+	}
+	sess = falar(t, svc, "mcp-visita-legado-sim-novo", "sim")
+	conferirEscritaVisitante(t, fake, "5511900000001")
+	if !strings.Contains(ultimoConcierge(sess).Texto, "Prontinho") {
+		t.Fatalf("segunda confirmação deve concluir a visita: resposta=%q", ultimoConcierge(sess).Texto)
 	}
 }
 

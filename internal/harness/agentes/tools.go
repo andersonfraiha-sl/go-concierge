@@ -20,6 +20,7 @@ import (
 	okf "go-concierge/internal/harness/conteudo"
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/pii"
+	"go-concierge/internal/harness/pedidos"
 	"go-concierge/internal/recurso"
 )
 
@@ -793,26 +794,9 @@ func normalizarTelefonesVisitantes(params map[string]any) {
 		}
 		phone, ok := m["mobile_number"].(string)
 		if ok {
-			m["mobile_number"] = normalizarTelefoneVisitante(phone)
+			m["mobile_number"] = pedidos.NormalizarTelefoneVisitante(phone)
 		}
 	}
-}
-
-func normalizarTelefoneVisitante(phone string) string {
-	var digits strings.Builder
-	for _, r := range phone {
-		if r >= '0' && r <= '9' {
-			digits.WriteRune(r)
-		}
-	}
-	d := digits.String()
-	if len(d) <= 11 {
-		d = "55" + d
-	}
-	if len(d) == 12 && strings.HasPrefix(d, "55") {
-		d = d[:4] + "9" + d[4:]
-	}
-	return d
 }
 
 type resultadoMCPIncerto struct {

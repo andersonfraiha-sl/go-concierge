@@ -493,6 +493,19 @@ describe('FluxoAba', () => {
     expect(screen.queryByText('data_mudanca')).not.toBeInTheDocument();
   });
 
+  it('mostra Telefone para o campo legado sem tipo explícito', async () => {
+    const legado = structuredClone(fixture);
+    legado.fluxo.informacoes[0] = {
+      nome: 'visitante_telefone',
+      titulo: 'Telefone do visitante',
+      pergunta: 'Qual o telefone do visitante com DDD?',
+      extra: { validate: 'phone' },
+    };
+    responderCom(rotas(gestor, { 'GET /api/skills/agendar-mudanca/fluxo': () => json(legado) }));
+    montar();
+    expect(await screen.findByText('Telefone')).toBeInTheDocument();
+  });
+
   it('showsSidebarInformationAsPlainTextForGestor', async () => {
     responderCom(rotas(gestor));
     montar();

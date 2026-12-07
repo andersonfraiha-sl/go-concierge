@@ -181,6 +181,9 @@ func slotDeParam(p okf.CasoParam) *Slot {
 	s := &Slot{Nome: p.Name, Titulo: p.Title, Pergunta: p.Ask, Tipo: strings.ToLower(strings.TrimSpace(p.Type)), Obrigatorio: p.Required == nil || *p.Required, Reuse: p.Reuse}
 	if s.Tipo == "" {
 		s.Tipo = "text"
+		if strings.EqualFold(strings.TrimSpace(p.Validate), "phone") {
+			s.Tipo = "phone"
+		}
 	}
 	if strings.EqualFold(p.Validate, "date") {
 		s.Tipo = "date"

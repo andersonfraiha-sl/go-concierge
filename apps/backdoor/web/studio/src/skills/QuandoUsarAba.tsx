@@ -157,7 +157,7 @@ const RotuloDoPainel = ({ children }: { children: ReactNode }) => (
 
 /** Subtítulo de uma informação pedida: as opções de Escolha, senão o tipo de campo. */
 function subtituloDaInformacao(info: Informacao): string {
-  const tipo = tipoMostrado(info.tipo);
+  const tipo = tipoMostrado(info);
   if (tipo === 'select' && info.opcoes.length > 0) {
     return info.opcoes.map((opcao) => opcao.rotulo).join(', ');
   }

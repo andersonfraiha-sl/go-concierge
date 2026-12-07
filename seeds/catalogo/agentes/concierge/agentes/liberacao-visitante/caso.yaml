@@ -43,7 +43,7 @@ params:
   - name: visitante_telefone
     title: Telefone do visitante
     ask: Qual o telefone do visitante (com DDD)?
-    validate: phone
+    type: phone
 steps:
   - resource: gruvi.bff.building-operation.get-company-by-document-controller-handle
     save_as: condominio

@@ -197,7 +197,15 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 				if !ok {
 					continue
 				}
-				if _, tem := p.Valores[nome]; tem || !slot.Obrigatorio {
+				valor, tem := p.Valores[nome]
+				if tem && ct.telefoneDoVisitante(nome) && !telefoneVisitanteValido(valor) {
+					delete(p.Valores, nome)
+					delete(p.Rotulos, nome)
+					delete(p.Origens, nome)
+					p.Confirmacao = nil
+					return Pergunta(p, slot, slot.Opcoes, "telefone com DDD válido")
+				}
+				if tem || !slot.Obrigatorio {
 					continue
 				}
 				return Pergunta(p, slot, slot.Opcoes, "")
@@ -763,6 +771,9 @@ func Aplicar(ct *Contrato, p *Pedido, valores map[string]any, origem string) map
 			}
 		}
 		val, rot, motivo := slot.Validar(v, ops)
+		if motivo == "" && ct.telefoneDoVisitante(nome) && !telefoneVisitanteValido(v) {
+			motivo = "telefone com DDD válido"
+		}
 		if motivo != "" {
 			rejeitados[nome] = motivo
 			if p.Pendencia != nil && p.Pendencia.Slot == nome {
@@ -778,6 +789,30 @@ func Aplicar(ct *Contrato, p *Pedido, valores map[string]any, origem string) map
 		p.Valor(nome, val, rot, origem)
 	}
 	return rejeitados
+}
+
+func (ct *Contrato) telefoneDoVisitante(nome string) bool {
+	return nome == "visitante_telefone" && ct.Caso != nil && ct.Caso.ID == "liberacao_visitante"
+}
+
+func telefoneVisitanteValido(valor any) bool {
+	telefone, _, motivo := (&Slot{Tipo: "phone"}).Validar(valor, nil)
+	if motivo != "" {
+		return false
+	}
+	normalizado := NormalizarTelefoneVisitante(telefone.(string))
+	return len(normalizado) == 11 || len(normalizado) == 13
+}
+
+func NormalizarTelefoneVisitante(phone string) string {
+	d := naoDigitos.ReplaceAllString(phone, "")
+	if len(d) <= 11 {
+		d = "55" + d
+	}
+	if len(d) == 12 && strings.HasPrefix(d, "55") {
+		d = d[:4] + "9" + d[4:]
+	}
+	return d
 }
 
 // Confirmar registra a resposta à confirmação pendente.
