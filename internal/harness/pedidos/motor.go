@@ -72,6 +72,9 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 	if p.Dados == nil {
 		p.Dados = map[string]any{}
 	}
+	if saida := normalizarTelefonesPersistidos(ct, p); saida != nil {
+		return *saida
+	}
 	previsao := preverEscrita(ctx, ct, p, amb)
 	if previsao.Bloqueio != "" {
 		previsao.registrar(ctx)
@@ -191,13 +194,17 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 				copy.Pergunta = texto
 				return Pergunta(p, &copy, decision.Opcoes, "")
 			}
+			if saida := normalizarTelefonesPersistidos(ct, p); saida != nil {
+				return *saida
+			}
 		case "coletar":
 			for _, nome := range passo.Coleta {
 				slot, ok := ct.Slots[nome]
 				if !ok {
 					continue
 				}
-				if _, tem := p.Valores[nome]; tem || !slot.Obrigatorio {
+				_, tem := p.Valores[nome]
+				if tem || !slot.Obrigatorio {
 					continue
 				}
 				return Pergunta(p, slot, slot.Opcoes, "")
@@ -226,7 +233,7 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 			}
 			valoresMudaram := false
 			if p.Confirmacao != nil && len(p.Confirmacao.Valores) > 0 {
-				iguais, err := p.Confirmacao.MesmosValores(valores)
+				iguais, err := ct.mesmosValoresConfirmados(p, valores)
 				if err != nil {
 					return Falha(p, "valores anteriores da confirmação: "+err.Error())
 				}
@@ -252,7 +259,9 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 						p.Confirmacao.Entregue = &entregue
 					}
 					p.Confirmacao.Texto = texto
-					p.Confirmacao.Valores = append(json.RawMessage(nil), valores...)
+					if valoresMudaram || len(p.Confirmacao.Valores) == 0 {
+						p.Confirmacao.Valores = append(json.RawMessage(nil), valores...)
+					}
 					p.Confirmacao.Vezes++
 				}
 				p.mudar(Confirmando, "")
@@ -778,6 +787,81 @@ func Aplicar(ct *Contrato, p *Pedido, valores map[string]any, origem string) map
 		p.Valor(nome, val, rot, origem)
 	}
 	return rejeitados
+}
+
+func NormalizarTelefone(phone string) string {
+	d := naoDigitos.ReplaceAllString(phone, "")
+	if len(d) <= 11 {
+		d = "55" + d
+	}
+	if len(d) == 12 && strings.HasPrefix(d, "55") {
+		d = d[:4] + "9" + d[4:]
+	}
+	return d
+}
+
+func normalizarTelefonesPersistidos(ct *Contrato, p *Pedido) *Saida {
+	for _, nome := range ct.Ordem {
+		slot := ct.Slots[nome]
+		valor, existe := p.Valores[nome]
+		if slot == nil || slot.Tipo != "phone" || !existe {
+			continue
+		}
+		normalizado, _, motivo := slot.Validar(valor, nil)
+		if motivo != "" {
+			delete(p.Valores, nome)
+			delete(p.Rotulos, nome)
+			delete(p.Origens, nome)
+			p.Confirmacao = nil
+			saida := Pergunta(p, slot, slot.Opcoes, motivo)
+			return &saida
+		}
+		p.Valores[nome] = normalizado
+	}
+	return nil
+}
+
+func (ct *Contrato) mesmosValoresConfirmados(p *Pedido, valores json.RawMessage) (bool, error) {
+	iguais, err := p.Confirmacao.MesmosValores(valores)
+	if err != nil || iguais {
+		return iguais, err
+	}
+	var anteriores map[string]json.RawMessage
+	if err := json.Unmarshal(p.Confirmacao.Valores, &anteriores); err != nil {
+		return false, err
+	}
+	if anteriores == nil {
+		return false, errors.New("valores anteriores da confirmação devem ser um objeto")
+	}
+	alterado := false
+	for _, nome := range ct.Ordem {
+		slot := ct.Slots[nome]
+		anterior, existe := anteriores[nome]
+		atual, temAtual := p.Valores[nome]
+		if slot == nil || slot.Tipo != "phone" || !existe || !temAtual {
+			continue
+		}
+		var telefone string
+		if err := json.Unmarshal(anterior, &telefone); err != nil {
+			return false, fmt.Errorf("telefone confirmado inválido: %w", err)
+		}
+		normalizado, _, motivo := slot.Validar(telefone, nil)
+		if motivo == "" && normalizado == atual && telefone != normalizado {
+			anteriores[nome], err = json.Marshal(normalizado)
+			if err != nil {
+				return false, err
+			}
+			alterado = true
+		}
+	}
+	if !alterado {
+		return false, nil
+	}
+	normalizados, err := json.Marshal(anteriores)
+	if err != nil {
+		return false, err
+	}
+	return (&Confirmacao{Valores: normalizados}).MesmosValores(valores)
 }
 
 // Confirmar registra a resposta à confirmação pendente.

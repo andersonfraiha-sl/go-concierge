@@ -35,14 +35,15 @@ type Caso struct {
 
 // CasoParam é um parâmetro coletado do morador.
 type CasoParam struct {
-	Name     string `json:"name"`
-	Title    string `json:"title,omitempty"`
-	Ask      string `json:"ask,omitempty"`
-	Type     string `json:"type,omitempty"`
-	Validate string `json:"validate,omitempty"`
-	Required *bool  `json:"required,omitempty"`
-	Options  any    `json:"options,omitempty"`
-	Reuse    string `json:"reuse,omitempty"`
+	Name         string `json:"name"`
+	Title        string `json:"title,omitempty"`
+	Ask          string `json:"ask,omitempty"`
+	Type         string `json:"type,omitempty"`
+	Validate     string `json:"validate,omitempty"`
+	PhoneLengths []int  `json:"phone_lengths,omitempty" yaml:"phone_lengths,omitempty"`
+	Required     *bool  `json:"required,omitempty"`
+	Options      any    `json:"options,omitempty"`
+	Reuse        string `json:"reuse,omitempty"`
 }
 
 // ParseCaso interpreta o YAML de um caso.

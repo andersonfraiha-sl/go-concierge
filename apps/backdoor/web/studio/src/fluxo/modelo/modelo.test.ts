@@ -25,6 +25,18 @@ const confirmar = (id: string) => bloco('confirmar', id, { texto: 'Ok?' });
 const responder = (id: string) => bloco('responder', id, { texto: 'Pronto' });
 
 describe('FluxoLidoSchema', () => {
+  it('preserva phone_lengths ao ler e editar a informação', () => {
+    const lido = FluxoLidoSchema.parse({
+      ...fixture,
+      fluxo: {
+        ...fixture.fluxo,
+        informacoes: [{ nome: 'telefone', tipo: 'phone', extra: { phone_lengths: [11, 13] } }],
+      },
+    });
+    const editado = { ...lido.fluxo.informacoes[0], titulo: 'Telefone atualizado' };
+    expect(InformacaoSchema.parse(editado).extra?.phone_lengths).toEqual([11, 13]);
+  });
+
   it('leFixtureDaSkillAgendarMudanca', () => {
     const lido = FluxoLidoSchema.parse(fixture);
     expect(lido.fluxo.blocos).toHaveLength(6);

@@ -24,7 +24,13 @@ export const TIPOS_DE_INFORMACAO: Record<string, string> = {
   list: 'Lista',
 };
 
-export const tipoMostrado = (tipo: string): string => tipo || 'text';
+export function tipoMostrado({ tipo, extra }: Informacao): string {
+  if (tipo) return tipo;
+  const validate = extra?.validate;
+  return typeof validate === 'string' && validate.trim().toLowerCase() === 'phone'
+    ? 'phone'
+    : 'text';
+}
 
 const TIPO_ESCOLHA = 'select';
 
@@ -187,7 +193,7 @@ function LeituraDaInformacao({ info, tipo }: { info: Informacao; tipo: string })
 }
 
 function CartaoDeInformacao({ info, editavel, onMudar }: CartaoProps): ReactNode {
-  const tipo = tipoMostrado(info.tipo);
+  const tipo = tipoMostrado(info);
   return (
     <Box
       component="article"

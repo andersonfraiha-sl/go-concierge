@@ -3,6 +3,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY internal/ ./internal/
+COPY seeds/catalogo/ ./seeds/catalogo/
 COPY apps/concierge/ ./apps/concierge/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/concierge ./apps/concierge/cmd/concierge \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/okf-run ./apps/concierge/cmd/okf-run

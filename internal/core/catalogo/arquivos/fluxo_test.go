@@ -149,6 +149,34 @@ func TestFluxoDeYAMLMapeiaParametros(t *testing.T) {
 	}
 }
 
+func TestFluxoPreservaPhoneLengthsNoRoundtripDoStudio(t *testing.T) {
+	raw := []byte("id: visita\nparams:\n  - name: telefone\n    type: phone\n    phone_lengths: [11, 13]\nsteps:\n  - collect: [telefone]\n")
+	fluxo, err := FluxoDeYAML(raw, escritaNunca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corpo, err := json.Marshal(fluxo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recebido Fluxo
+	if err := json.Unmarshal(corpo, &recebido); err != nil {
+		t.Fatal(err)
+	}
+	recebido.Informacoes[0].Titulo = "Telefone atualizado"
+	saida, err := AplicarFluxo(raw, recebido)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caso, err := ParseCaso(saida)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(caso.Params[0].PhoneLengths, []int{11, 13}) || caso.Params[0].Title != "Telefone atualizado" {
+		t.Fatalf("parâmetro após roundtrip: %+v", caso.Params[0])
+	}
+}
+
 func TestFluxoDeYAMLRecusaPassoDesconhecido(t *testing.T) {
 	_, err := FluxoDeYAML([]byte("steps: [{voar: x}]\n"), escritaNunca)
 	if err == nil || !strings.Contains(err.Error(), "passo 1") {
