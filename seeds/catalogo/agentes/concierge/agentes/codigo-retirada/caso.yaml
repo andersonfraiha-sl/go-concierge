@@ -18,16 +18,19 @@ params:
     options: [{value: sim, label: sim}, {value: nao, label: não}]
     ask: Deseja reutilizar a unidade anterior?
 steps:
-  - resource: gruvi.bff.building-operation.get-company-by-document-controller-handle
+  - id: consultar_unidades
+    resource: gruvi.bff.building-operation.get-company-by-document-controller-handle
     save_as: condominio
-  - reuse:
+  - id: reutilizar_unidade
+    reuse:
       slot: unidade
       confirm: reutilizar_unidade
       from: condominio
       label: unit
       value: id_fastpass
       ask: Deseja reutilizar a unidade {{.reuso_label}}?
-  - choose:
+  - id: escolher_unidade
+    choose:
       param: unidade
       title: Unidade
       from: condominio
@@ -36,12 +39,14 @@ steps:
       strict: true
       ask: De qual unidade?
       empty: A consulta de encomendas não está disponível para as unidades retornadas.
-  - resource: gruvi.bff.building-operation.fetch-unit-packages-controller-handle
+  - id: consultar_encomendas
+    resource: gruvi.bff.building-operation.fetch-unit-packages-controller-handle
     with:
       unitId: "$unidade"
       filter_status: waiting
     save_as: encomendas
-  - choose:
+  - id: escolher_encomenda
+    choose:
       param: encomenda
       title: Encomenda
       from: encomendas
@@ -50,9 +55,53 @@ steps:
       strict: true
       ask: De qual encomenda?
       empty: Não há encomendas aguardando retirada no momento.
-  - resource: gruvi.bff.building-operation.get-package-delivery-code-controller-handle
+  - id: consultar_codigo
+    resource: gruvi.bff.building-operation.get-package-delivery-code-controller-handle
     with:
       unitId: "$unidade"
       packageId: "$encomenda"
     save_as: retirada
-output: "O código de retirada de {{.encomenda_label}} é *{{.retirada.delivery_code}}*. Apresente na portaria."
+    on_error: consulta_indisponivel
+
+  - id: verificar_codigo
+    switch:
+      - when: {nonempty: retirada.delivery_code}
+        next: enviar_qr
+      - next: codigo_ausente
+
+  - id: enviar_qr
+    effect:
+      type: send
+      content:
+        kind: image
+        source:
+          qr:
+            value: {from: retirada.delivery_code}
+            format: png
+        caption: 'Código de retirada: {{campo .retirada "delivery_code"}}'
+    routes: {enviada: fim, falha: enviar_codigo, incerta: enviar_codigo}
+
+  - id: enviar_codigo
+    effect:
+      type: send
+      content:
+        kind: text
+        text: 'O código de retirada de {{.encomenda_label}} é *{{campo .retirada "delivery_code"}}*. Apresente na portaria.'
+    routes: {enviada: fim, falha: erro_saida, incerta: erro_saida}
+
+  - id: codigo_ausente
+    effect:
+      type: send
+      content: {kind: text, text: 'O código de retirada dessa encomenda está indisponível no momento.'}
+    routes: {enviada: fim, falha: erro_saida, incerta: erro_saida}
+
+  - id: consulta_indisponivel
+    effect:
+      type: send
+      content: {kind: text, text: 'Não consegui consultar o código de retirada agora.'}
+    routes: {enviada: fim, falha: erro_saida, incerta: erro_saida}
+
+  - id: erro_saida
+    finish: falhou
+  - id: fim
+    finish: concluido

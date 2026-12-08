@@ -10,4 +10,10 @@ A ordem do acontecimento (os passos de `caso.yaml`, que o harness executa de for
 4. Chame `gruvi.bff.building-operation.fetch-unit-packages-controller-handle` (chamar_recurso) com `unitId` = $unidade, `filter_status` = waiting e guarde em `encomendas`.
 5. Defina `encomenda` a partir de `encomendas` (mostre `description`): com UMA só opção, use-a sem perguntar; com várias, pergunte "De qual encomenda?" oferecendo as opções. Se vazio: "Não há encomendas aguardando retirada no momento."
 6. Chame `gruvi.bff.building-operation.get-package-delivery-code-controller-handle` (chamar_recurso) com `unitId` = $unidade, `packageId` = $encomenda e guarde em `retirada`.
-7. Responda no formato: O código de retirada de {{.encomenda_label}} é *{{.retirada.delivery_code}}*. Apresente na portaria.
+7. Execute o passo `verificar_codigo` conforme as condições e transições de caso.yaml.
+8. Execute o passo `enviar_qr` conforme as condições e transições de caso.yaml.
+9. Execute o passo `enviar_codigo` conforme as condições e transições de caso.yaml.
+10. Execute o passo `codigo_ausente` conforme as condições e transições de caso.yaml.
+11. Execute o passo `consulta_indisponivel` conforme as condições e transições de caso.yaml.
+12. Execute o passo `erro_saida` conforme as condições e transições de caso.yaml.
+13. Execute o passo `fim` conforme as condições e transições de caso.yaml.

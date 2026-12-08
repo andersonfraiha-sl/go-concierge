@@ -20,7 +20,7 @@ Administradora Exemplo — (11) 4000-0000, de segunda a sexta, das 9h às 18h.
 
 ## Vencimento do boleto [privado]
 
-A taxa condominial vence todo dia 10. A segunda via sai no app da administradora.
+A taxa condominial vence todo dia 10.
 
 ## Barulho [privado]
 

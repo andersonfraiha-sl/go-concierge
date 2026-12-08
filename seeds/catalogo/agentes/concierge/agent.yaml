@@ -1,6 +1,6 @@
 nome: concierge
 tipo: orquestrador
-descricao: concierge do condomínio no WhatsApp — atende dúvidas e delega encomendas, código de retirada, liberação de visitantes e consulta de unidades, ou transfere ao atendente.
+descricao: concierge do condomínio no WhatsApp — atende dúvidas e delega encomendas, código de retirada, liberação de visitantes, boleto condominial e consulta de unidades, ou transfere ao atendente.
 recursos:
     - faq.buscar
 orquestracao:

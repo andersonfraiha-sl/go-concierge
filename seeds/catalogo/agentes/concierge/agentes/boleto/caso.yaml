@@ -1,0 +1,113 @@
+id: boleto
+name: Boleto
+summary: Consulta e entrega o boleto condominial de uma unidade vinculada.
+visibility: private
+icon: file-text
+description: Consulta o boleto da taxa condominial da unidade e mês de vencimento informados. Perguntas sobre vencimento geral, aluguel e contestações de valores seguem por outros atendimentos.
+keywords: [boleto, segunda via do boleto]
+examples:
+  - quero o boleto do condomínio
+  - preciso da segunda via do boleto
+params:
+  - name: mes_vencimento
+    title: Mês de vencimento
+    type: month
+    required: true
+    ask: Qual é o mês de vencimento? Informe AAAA-MM.
+steps:
+  - id: consultar_unidades
+    resource: gruvi.bff.building-operation.get-company-by-document-controller-handle
+    save_as: condominio
+    on_error: transbordo_consulta
+  - id: escolher_unidade
+    choose:
+      param: unidade
+      title: Unidade
+      from: condominio
+      label: unit
+      value: id_fastpass
+      strict: true
+      ask: De qual unidade?
+      empty: Não encontrei unidades vinculadas.
+  - id: coletar_mes
+    collect: [mes_vencimento]
+  - id: consultar_boleto
+    resource: gruvi.bff.building-operation.get-unit-fee-by-unit-id-controller-handle
+    with:
+      unitId: "$unidade"
+      filter_due_month: "$mes_vencimento"
+    save_as: boleto
+    on_error: transbordo_consulta
+
+  - id: verificar_cobranca
+    switch:
+      - when: {missing: boleto.fee}
+        next: transbordo_consulta
+      - when: {is_null: boleto.fee}
+        next: cobranca_indisponivel
+      - when: {equal: {path: boleto.fee.is_available, value: false}}
+        next: cobranca_indisponivel
+      - when: {equal: {path: boleto.fee.is_available, value: true}}
+        next: verificar_pdf
+      - next: transbordo_consulta
+
+  - id: verificar_pdf
+    switch:
+      - when: {nonempty: boleto.fee.pdf_url}
+        next: primeira_entrega
+      - next: transbordo_entrega
+
+  - id: primeira_entrega
+    effect:
+      type: send
+      content:
+        kind: document
+        source: {url: {from: boleto.fee.pdf_url}}
+        filename: 'boleto-{{.mes_vencimento}}.pdf'
+    routes: {enviada: fim, falha: transbordo_entrega, incerta: oferecer_reenvio}
+
+  - id: oferecer_reenvio
+    effect:
+      type: send
+      content: {kind: text, text: 'Não consegui confirmar o envio. Se o PDF não apareceu, posso reenviar.'}
+    routes: {enviada: esperar_resposta, falha: erro_saida, incerta: erro_saida}
+
+  - id: esperar_resposta
+    wait:
+      kind: delivery_response
+      routes:
+        recebido: fim
+        nao_recebido: segunda_entrega
+        reenviar: segunda_entrega
+        outro_assunto: manter_e_continuar
+        indefinido: manter_e_continuar
+
+  - id: segunda_entrega
+    effect:
+      type: send
+      content:
+        kind: document
+        source: {url: {from: boleto.fee.pdf_url}}
+        filename: 'boleto-{{.mes_vencimento}}.pdf'
+    routes: {enviada: fim, falha: transbordo_entrega, incerta: transbordo_entrega}
+
+  - id: cobranca_indisponivel
+    effect:
+      type: send
+      content: {kind: text, text: 'Não há boleto disponível para {{.unidade_label}} em {{.mes_vencimento}}.'}
+    routes: {enviada: fim, falha: erro_saida, incerta: erro_saida}
+
+  - id: transbordo_consulta
+    handoff:
+      reason: 'Falha na consulta do boleto'
+      text: 'Não consegui consultar o boleto.'
+
+  - id: transbordo_entrega
+    handoff:
+      reason: 'Falha ou incerteza na entrega do boleto'
+      text: 'Não consegui entregar ou confirmar o boleto.'
+
+  - id: erro_saida
+    finish: falhou
+  - id: fim
+    finish: concluido

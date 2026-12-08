@@ -230,8 +230,8 @@ func casosCrusDoCatalogo(t *testing.T) map[string][]byte {
 	if err != nil {
 		t.Fatalf("percorrer catálogo: %v", err)
 	}
-	if len(casos) != 4 {
-		t.Fatalf("catálogo com %d casos, quer 4", len(casos))
+	if len(casos) != 5 {
+		t.Fatalf("catálogo com %d casos, quer 5", len(casos))
 	}
 	return casos
 }
@@ -525,8 +525,8 @@ func TestIdaEVoltaComIDsNaoMudaOArquivo(t *testing.T) {
 			if err != nil {
 				t.Fatalf("FixarIDsNoCaso: %v", err)
 			}
-			if !mudou {
-				t.Fatal("o catálogo de hoje não tem ids; deveria gravar")
+			if !mudou && !bytes.Equal(comIDs, raw) {
+				t.Fatal("fixação sem alterações mudou os bytes")
 			}
 			f, err := FluxoDeYAML(comIDs, escritaNunca)
 			if err != nil {

@@ -1,0 +1,6 @@
+nome: boleto
+tipo: operador
+descricao: Consulta e entrega o boleto da taxa condominial da unidade vinculada e mês de vencimento. Dúvidas gerais de vencimento seguem para perguntas frequentes; aluguel e contestação de valores seguem para o atendente.
+recursos:
+- gruvi.bff.building-operation.get-company-by-document-controller-handle
+- gruvi.bff.building-operation.get-unit-fee-by-unit-id-controller-handle

@@ -230,7 +230,7 @@ docker compose up -d --build
 ./bin/concierge.exe importar-catalogo -dir seeds/catalogo -env .env
 ```
 
-O catálogo vive na tabela `catalog_files`. No boot, um banco vazio recebe a semente de `-root`; com dados, o banco vale e a semente pode estar ausente. O Studio lê retratos em memória e grava as alterações no banco. A importação explícita atualiza os arquivos presentes na pasta e preserva os demais; ela não remove casos antigos. Para receber apenas os quatro casos da semente, use um banco novo.
+O catálogo vive na tabela `catalog_files`. No boot, um banco vazio recebe a semente de `-root`; com dados, o banco vale e a semente pode estar ausente. O Studio lê retratos em memória e grava as alterações no banco. A importação explícita sobrescreve os arquivos presentes na pasta e preserva os demais; ela não remove casos antigos. Para preservar personalizações, revise e mescle os arquivos e importe apenas os caminhos escolhidos. A importação não habilita automaticamente casos novos em empresas já cadastradas.
 
 Em dev, um banco sem mapeamento ganha uma administradora e um condomínio de exemplo (ligado ao `DEFAULT_ACCOUNT_ID`). Sem `DATABASE_URL` o boot falha dizendo como subir o Postgres. `/studio/` sem compilar responde 503 `STUDIO_NAO_COMPILADO`.
 

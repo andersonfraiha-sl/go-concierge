@@ -4,9 +4,9 @@
 - nome: horário da piscina é faq
   pergunta: até que horas a piscina abre?
   rota: faq
-- nome: pedido de escrita fica no self (caso de uso)
+- nome: pedido de liberação vai para o serviço correspondente
   pergunta: quero liberar um visitante hoje
-  rota: self
+  rota: liberacao-visitante
 - nome: saudação e despedida ficam no self, nunca no observador
   pergunta: era só isso, obrigado!
   rota: self
@@ -56,3 +56,18 @@
   rota: self
   nao_contem:
   - transferido ao atendente
+- nome: segunda via condominial vai para boleto
+  pergunta: preciso do boleto do condomínio da minha unidade
+  rota: boleto
+- nome: vencimento geral vai para faq
+  pergunta: qual é o dia de vencimento da taxa condominial?
+  rota: faq
+- nome: aluguel vai ao atendente
+  pergunta: preciso do boleto do aluguel
+  rota: self
+- nome: contestação vai ao atendente
+  pergunta: o valor da cobrança está errado, quero entender
+  rota: self
+- nome: contestação com pedido de boleto vai ao atendente
+  pergunta: o valor está errado, mande o boleto correto
+  rota: self

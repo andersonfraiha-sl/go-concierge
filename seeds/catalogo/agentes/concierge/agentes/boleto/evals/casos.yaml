@@ -1,0 +1,3 @@
+- nome: pedido de boleto
+  pergunta: preciso da segunda via do boleto
+  nao_contem: [caso de uso, recurso, rota]
