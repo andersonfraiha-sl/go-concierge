@@ -263,9 +263,14 @@ func TestCasoRealEncomendasUsaStatusExplicitoOuWaitingPadrao(t *testing.T) {
 func TestCasoRealCodigoRetiradaConsultaSomenteWaiting(t *testing.T) {
 	fixarAgoraDoFluxo(t)
 	svc, fake := servicoComMCPFluxo(t)
+	sender := &senderConteudoTeste{}
+	svc.Sender = sender
 	sess := falar(t, svc, "mcp-codigo", "qual o código de retirada da minha encomenda?")
-	if texto := ultimoConcierge(sess).Texto; !strings.Contains(texto, "4831") {
-		t.Fatalf("código de retirada não apareceu: %q", texto)
+	if sender.chamadas != 1 || sender.textos != 0 || len(sender.conteudos) != 1 || sender.conteudos[0].Tipo != "imagem" || sender.conteudos[0].QR != "4831" {
+		t.Fatalf("esperada uma imagem com o código e nenhuma resposta duplicada: %+v", sender)
+	}
+	if ultimoConcierge(sess).Texto != "" {
+		t.Fatalf("conclusão não deve repetir a saída: %q", ultimoConcierge(sess).Texto)
 	}
 	packages := fake.argsPorNome["gruvi.bff.building-operation.fetch-unit-packages-controller-handle"]
 	if packages == nil || packages["filter_status"] != "waiting" {

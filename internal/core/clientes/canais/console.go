@@ -24,7 +24,19 @@ type HTTPSender struct {
 }
 
 func (h *HTTPSender) Enviar(ctx context.Context, destino entrada.Destino, texto string) error {
-	raw, _ := json.Marshal(map[string]string{"protocol": destino.Protocolo, "session_id": destino.SessaoID, "message": texto})
+	return h.enviar(ctx, destino, map[string]any{"message": texto})
+}
+
+func (h *HTTPSender) EnviarConteudo(ctx context.Context, destino entrada.Destino, conteudo entrada.ConteudoSaida) error {
+	if conteudo.Tipo == "texto" {
+		return h.Enviar(ctx, destino, conteudo.Texto)
+	}
+	return h.enviar(ctx, destino, map[string]any{"conteudo": conteudo})
+}
+
+func (h *HTTPSender) enviar(ctx context.Context, destino entrada.Destino, corpo map[string]any) error {
+	corpo["protocol"], corpo["session_id"] = destino.Protocolo, destino.SessaoID
+	raw, _ := json.Marshal(corpo)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.URL, bytes.NewReader(raw))
 	if err != nil {
 		return err
@@ -47,11 +59,15 @@ func (h *HTTPSender) Enviar(ctx context.Context, destino entrada.Destino, texto 
 	}
 	res, err := cli.Do(req)
 	if err != nil {
-		return comfalha.ComPilha(err)
+		return &entrada.EntregaIncerta{Erro: comfalha.ComPilha(err)}
 	}
 	defer res.Body.Close()
 	if res.StatusCode >= 300 {
-		return comfalha.ComPilha(fmt.Errorf("HTTP %d", res.StatusCode))
+		err := comfalha.ComPilha(fmt.Errorf("HTTP %d", res.StatusCode))
+		if res.StatusCode == http.StatusRequestTimeout || res.StatusCode >= 500 {
+			return &entrada.EntregaIncerta{Erro: err}
+		}
+		return err
 	}
 	return nil
 }

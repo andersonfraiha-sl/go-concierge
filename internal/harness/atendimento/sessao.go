@@ -73,6 +73,7 @@ type Sessao struct {
 	cancelarTurno   context.CancelFunc
 	mu              sync.Mutex
 	workMu          sync.Mutex
+	intervencaoMu   sync.Mutex
 	persistMu       sync.Mutex // ordena as gravações: a última a gravar leva a foto mais nova
 	persistErr      error
 	pendente        *gravacaoPendente

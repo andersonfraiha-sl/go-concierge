@@ -37,6 +37,8 @@ var NovoProtocolo = dominio.NovoProtocolo
 type Store = dominio.Store
 
 var ErrProtocoloEmUso = dominio.ErrProtocoloEmUso
+var ErrRevisaoConflitante = dominio.ErrRevisaoConflitante
+var registrarEntrega = dominio.RegistrarEntrega
 
 const tentativasProtocolo = dominio.TentativasProtocolo
 

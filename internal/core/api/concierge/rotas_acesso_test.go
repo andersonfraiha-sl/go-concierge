@@ -339,6 +339,10 @@ func TestAtendeMensagemEmuladaNoEscopoDaImplantacaoFixa(t *testing.T) {
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("resposta da empresa fixa: status %d: %s", w.Code, w.Body.String())
 	}
+	w = amb.pedir(t, "construtor-fixo", http.MethodPost, "/api/atende/entrega-emulada/validar", `{"protocol":"protocolo-fixo","session_id":"`+sessaoFixa+`","conteudo":{"tipo":"documento","url":"https://example.test/boleto.pdf"}}`)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("mídia da sessão: status %d: %s", w.Code, w.Body.String())
+	}
 
 	w = amb.pedir(t, "construtor-fixo", http.MethodPost, "/api/atende/entrega-emulada/validar?company_id=adm-b", body("protocolo-fixo", sessaoFixa))
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "FORA_DA_IMPLANTACAO") {

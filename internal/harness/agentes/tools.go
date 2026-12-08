@@ -38,6 +38,7 @@ var toolsMCPObrigatorias = map[string]bool{
 	"gruvi.bff.building-operation.get-company-by-document-controller-handle":             true,
 	"gruvi.bff.building-operation.fetch-unit-packages-controller-handle":                 true,
 	"gruvi.bff.building-operation.get-package-delivery-code-controller-handle":           true,
+	"gruvi.bff.building-operation.get-unit-fee-by-unit-id-controller-handle":             true,
 	"gruvi.bff.building-operation.fetch-visit-reasons-controller-handle":                 true,
 	"gruvi.bff.building-operation.create-visit-controller-handle":                        true,
 	"gruvi.bff.mobile.fetch-fees-controller-handle-1":                                    true,

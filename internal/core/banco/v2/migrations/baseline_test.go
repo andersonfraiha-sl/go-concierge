@@ -93,25 +93,51 @@ func TestBaselineEmPostgreSQL18Vazio(t *testing.T) {
 		}
 	})
 
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 2); err != nil {
 		t.Fatalf("aplicar baseline em banco novo: %v", err)
 	}
 	verifyBaseline(t, db)
 	verifyConstraints(t, db)
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("aplicar migrations de entrega: %v", err)
+	}
+	verifyDeliveryTables(t, db, true)
 
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("reaplicar migrations sem mudanças: %v", err)
 	}
+	verifyDeliveryTables(t, db, true)
+	if _, err := provider.DownTo(ctx, 2); err != nil {
+		t.Fatalf("reverter migrations de entrega: %v", err)
+	}
+	verifyDeliveryTables(t, db, false)
 	verifyBaseline(t, db)
 
 	if _, err := provider.DownTo(ctx, 0); err != nil {
 		t.Fatalf("reverter baseline até a versão zero: %v", err)
 	}
 	assertNoBusinessTables(t, db)
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 2); err != nil {
 		t.Fatalf("reaplicar baseline depois de Down: %v", err)
 	}
 	verifyBaseline(t, db)
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("reaplicar migrations de entrega: %v", err)
+	}
+	verifyDeliveryTables(t, db, true)
+}
+
+func verifyDeliveryTables(t *testing.T, db *sql.DB, expected bool) {
+	t.Helper()
+	for _, name := range []string{"comandos_saida", "request_delivery_reservations", "request_wallet_revisions"} {
+		var exists bool
+		if err := db.QueryRow(`SELECT to_regclass($1) IS NOT NULL`, "public."+name).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if exists != expected {
+			t.Fatalf("tabela %s: existe=%v, esperado=%v", name, exists, expected)
+		}
+	}
 }
 
 func verifyBaseline(t *testing.T, db *sql.DB) {

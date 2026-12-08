@@ -3,6 +3,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY internal/env/ ./internal/env/
+COPY internal/entrada/ ./internal/entrada/
 COPY internal/httpapp/ ./internal/httpapp/
 COPY apps/console/ ./apps/console/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/console ./apps/console/cmd/console

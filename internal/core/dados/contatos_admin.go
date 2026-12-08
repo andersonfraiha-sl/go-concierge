@@ -209,7 +209,9 @@ func registrarContatosAdmin(mux *http.ServeMux, a *AcessosPrivados, token string
 		if err != nil {
 			res = respostaContatoAdmin{Operacao: p.Operacao}
 			if p.Acao == "gravar" {
-				if errors.Is(err, atende.ErrGravacaoNaoAplicada) {
+				if errors.Is(err, pedidos.ErrRevisaoConflitante) {
+					responder("conflito_revisao", http.StatusConflict)
+				} else if errors.Is(err, atende.ErrGravacaoNaoAplicada) {
 					responder("nao_aplicada", http.StatusUnprocessableEntity)
 				} else {
 					responder("incerta", http.StatusInternalServerError)
@@ -261,6 +263,9 @@ func (c *Cliente) contatoAdmin(ctx context.Context, p pedidoContatoAdmin) (respo
 	}
 	if status == http.StatusForbidden && res.Resultado == "recusada" {
 		return res, errors.Join(atende.ErrGravacaoNaoAplicada, atende.ErrGravacaoRecusada, atende.ErrEscopoSessao)
+	}
+	if escrita && status == http.StatusConflict && res.Resultado == "conflito_revisao" {
+		return res, errors.Join(atende.ErrGravacaoNaoAplicada, pedidos.ErrRevisaoConflitante)
 	}
 	if escrita && status == http.StatusUnprocessableEntity && res.Resultado == "nao_aplicada" {
 		return res, atende.ErrGravacaoNaoAplicada

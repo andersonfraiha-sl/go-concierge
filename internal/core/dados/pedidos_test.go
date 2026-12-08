@@ -50,6 +50,21 @@ func TestPedidosHTTPTransacaoEscopoEColisao(t *testing.T) {
 	if err := store.Gravar(ctx, contato, cart); err != nil {
 		t.Fatal(err)
 	}
+	chaveEntrega := "P-COLISAO:envio"
+	reservada, err := store.ReservarEntrega(ctx, contato, "P-COLISAO", chaveEntrega)
+	if err != nil || !reservada {
+		t.Fatalf("reserva inicial: %v, %v", reservada, err)
+	}
+	if _, err := store.ReservarEntrega(ctx, contato, "P-COLISAO", chaveEntrega); err == nil {
+		t.Fatal("reserva concorrente deveria aguardar")
+	}
+	if _, err := b.Pool.Exec(ctx, `UPDATE request_delivery_reservations SET created_at=now()-interval '6 minutes' WHERE protocol=$1`, "P-COLISAO"); err != nil {
+		t.Fatal(err)
+	}
+	reservada, err = store.ReservarEntrega(ctx, contato, "P-COLISAO", chaveEntrega)
+	if err != nil || reservada {
+		t.Fatalf("recuperação não deve reservar novamente: %v, %v", reservada, err)
+	}
 	outro := contato
 	outro.Telefone = "5511888888888"
 	segunda := pedidos.Carteira{CompanyID: outro.CompanyID, Telefone: outro.Telefone, Pedidos: []*pedidos.Pedido{{Protocolo: "P-COLISAO", Caso: "reserva", Estado: pedidos.Coletando, CondoID: outro.CondoID, CriadoEm: agora, AtualizadoEm: agora}}}

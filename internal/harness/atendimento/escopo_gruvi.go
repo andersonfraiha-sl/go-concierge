@@ -74,6 +74,7 @@ func validarFerramentaDoCanal(c canais.Canal, id gruvi.Identidade, cache map[str
 		parametro := map[string]string{
 			"gruvi.bff.building-operation.fetch-unit-packages-controller-handle":                 "unitId",
 			"gruvi.bff.building-operation.get-package-delivery-code-controller-handle":           "unitId",
+			"gruvi.bff.building-operation.get-unit-fee-by-unit-id-controller-handle":             "unitId",
 			"gruvi.bff.building-operation.create-visit-controller-handle":                        "unitId",
 			"gruvi.bff.mobile.get-parameters-controller-handle-get-ticket-parameters-c4fee62606": "filter[unit.id]",
 			"gruvi.bff.mobile.create-ticket-controller-handle":                                   "unit_id",

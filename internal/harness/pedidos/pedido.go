@@ -75,7 +75,8 @@ type Pedido struct {
 	Origem Origem `json:"origem"`
 	// Formulario: o caso tem um passo `form` que o motor não executa; o pedido fica
 	// registrado e a conversa segue pelo subagente do caso.
-	Formulario bool `json:"formulario,omitempty"`
+	Formulario bool         `json:"formulario,omitempty"`
+	Fluxo      *EstadoFluxo `json:"fluxo_declarativo,omitempty"`
 	// Ordem é a posição de abertura na carteira (1, 2, ...): a fila de pedidos (um por vez)
 	// segue essa ordem. CriadoEm não basta: dois pedidos da mesma mensagem podem ter o mesmo
 	// instante. Pedidos anteriores à fila ficam com 0 e vêm antes, pelo CriadoEm.
@@ -205,6 +206,7 @@ func (p *Pedido) Faltando(c *Contrato) []*Slot {
 // ---- carteira: os pedidos de um contato ----------------------------------------------
 
 type Carteira struct {
+	Revisao          *int64    `json:"revisao,omitempty"`
 	CompanyID        string    `json:"company_id"`
 	AdministradoraID string    `json:"-"`
 	Telefone         string    `json:"telefone"`
@@ -327,6 +329,8 @@ var errContatoInvalido = errors.New("contato sem administradora válida ou sem t
 // ErrProtocoloEmUso: o protocolo de um pedido novo já é de outro contato e nenhum dos
 // tentativasProtocolo sorteios saiu livre.
 var ErrProtocoloEmUso = errors.New("protocolo já em uso por outro contato")
+
+var ErrRevisaoConflitante = errors.New("carteira alterada por outro turno")
 
 // tentativasProtocolo: quantos sorteios um pedido novo com protocolo de outro contato ganha.
 const TentativasProtocolo = 3

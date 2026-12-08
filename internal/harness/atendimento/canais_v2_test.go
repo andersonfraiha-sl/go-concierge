@@ -199,6 +199,16 @@ func TestCanalEstritoFiltraIdentidadeERecusaFerramentaBeta(t *testing.T) {
 	if err := validar("gruvi.bff.building-operation.fetch-unit-packages-controller-handle", map[string]any{"unitId": "a", "companyId": "gruvi"}); err != nil {
 		t.Fatal(err)
 	}
+	boleto := "gruvi.bff.building-operation.get-unit-fee-by-unit-id-controller-handle"
+	if err := validar(boleto, map[string]any{"unitId": "b", "companyId": "gruvi"}); err == nil {
+		t.Fatal("boleto de unidade não vinculada autorizado")
+	}
+	if err := validar(boleto, map[string]any{"unitId": "a", "companyId": "gruvi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validar(boleto, map[string]any{"unitId": "a", "companyId": "outra"}); err == nil {
+		t.Fatal("boleto de outra empresa autorizado")
+	}
 	if err := validar("nexus.tool", nil); err == nil {
 		t.Fatal("tool sem comprovação de recorte autorizada")
 	}

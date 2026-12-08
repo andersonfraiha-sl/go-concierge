@@ -57,15 +57,16 @@ func (s *servidor) validarEntregaEmulada(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var corpo struct {
-		Protocol  string `json:"protocol"`
-		SessionID string `json:"session_id"`
-		Message   string `json:"message"`
+		Protocol  string                 `json:"protocol"`
+		SessionID string                 `json:"session_id"`
+		Message   string                 `json:"message"`
+		Conteudo  *entrada.ConteudoSaida `json:"conteudo"`
 	}
 	if err := espiarCorpo(r, &corpo); err != nil {
 		responderErroDeAlvo(w, r, err)
 		return
 	}
-	if corpo.Protocol == "" || strings.TrimSpace(corpo.Message) == "" {
+	if corpo.Protocol == "" || (strings.TrimSpace(corpo.Message) == "" && (corpo.Conteudo == nil || (corpo.Conteudo.Tipo != "imagem" && corpo.Conteudo.Tipo != "documento") || strings.TrimSpace(corpo.Conteudo.URL) == "")) {
 		writeErr(w, http.StatusBadRequest, errors.New("esperado {protocol, message}"))
 		return
 	}

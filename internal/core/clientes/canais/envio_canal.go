@@ -16,6 +16,10 @@ type LeitorCanalDeSaida interface {
 type SenderPorCanal struct{ Canais LeitorCanalDeSaida }
 
 func (s SenderPorCanal) Enviar(ctx context.Context, d entrada.Destino, texto string) error {
+	return s.EnviarConteudo(ctx, d, entrada.ConteudoSaida{Tipo: "texto", Texto: texto})
+}
+
+func (s SenderPorCanal) EnviarConteudo(ctx context.Context, d entrada.Destino, conteudo entrada.ConteudoSaida) error {
 	c, err := s.Canais.PorID(ctx, d.CompanyID, d.ChannelID)
 	if err != nil {
 		return err
@@ -23,7 +27,7 @@ func (s SenderPorCanal) Enviar(ctx context.Context, d entrada.Destino, texto str
 	if c.Provider != "ATENDE" || !c.Habilitado {
 		return errors.New("envio indisponível para este canal")
 	}
-	return (&ATENDESender{BaseURL: c.APIBaseURL, APIKey: c.APIKey}).Enviar(ctx, d, texto)
+	return (&ATENDESender{BaseURL: c.APIBaseURL, APIKey: c.APIKey}).EnviarConteudo(ctx, d, conteudo)
 }
 
 type TransferidorPorCanal struct{ Canais LeitorCanalDeSaida }

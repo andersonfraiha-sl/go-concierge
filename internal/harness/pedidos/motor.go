@@ -52,10 +52,12 @@ func (pv Previsao) registrar(ctx context.Context) {
 
 // Saida é o que o motor devolve depois de avançar um pedido até onde dá.
 type Saida struct {
-	Tipo   string  `json:"tipo"` // pergunta | confirmar | concluido | cancelado | formulario | erro
-	Texto  string  `json:"texto"`
-	Slot   string  `json:"slot,omitempty"`
-	Opcoes []Opcao `json:"opcoes,omitempty"`
+	Tipo    string         `json:"tipo"` // pergunta | confirmar | concluido | cancelado | formulario | erro
+	Texto   string         `json:"texto"`
+	Slot    string         `json:"slot,omitempty"`
+	Opcoes  []Opcao        `json:"opcoes,omitempty"`
+	Entrega *EntregaPedido `json:"entrega,omitempty"`
+	Motivo  string         `json:"motivo,omitempty"`
 }
 
 // Avancar percorre os passos do caso do início (idempotente: listagens são refeitas,
@@ -81,8 +83,39 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 		p.mudar(Cancelado, previsao.Bloqueio)
 		return Saida{Tipo: "cancelado", Texto: previsao.Bloqueio}
 	}
-	for _, passo := range ct.Passos {
+	inicio := 0
+	if ct.Declarativo {
+		if p.Fluxo == nil {
+			p.Fluxo = &EstadoFluxo{Versao: ct.VersaoFluxo, Entregas: map[string]string{}}
+		}
+		if p.Fluxo.Versao != ct.VersaoFluxo {
+			return Falha(p, "fluxo do pedido foi alterado")
+		}
+		if p.Fluxo.Passo != "" {
+			var ok bool
+			inicio, ok = ct.indicePasso(p.Fluxo.Passo)
+			if !ok {
+				return Falha(p, "passo persistido inexistente")
+			}
+		}
+	}
+	for i := inicio; i < len(ct.Passos); i++ {
+		passo := ct.Passos[i]
+		if ct.Declarativo {
+			p.Fluxo.Passo = passo.ID
+		}
 		switch passo.Tipo {
+		case "switch", "effect", "wait", "finish", "handoff":
+			proximo, saida := executarPassoDeclarativo(ct, p, passo)
+			if saida != nil {
+				return *saida
+			}
+			indice, ok := ct.indicePasso(proximo)
+			if !ok {
+				return Falha(p, "destino de fluxo inexistente")
+			}
+			i = indice - 1
+
 		case "recurso":
 			if passo.SkipIf != "" && p.Dados[passo.SkipIf] == true {
 				continue
@@ -91,6 +124,12 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 				// listagem: sempre refeita (as opções podem ter mudado)
 				res, err := amb.Chamar(ctx, p.Agente, passo.Recurso, nil, "")
 				if err != nil {
+					if ct.Declarativo && passo.OnError != "" {
+						p.registrar("erro_recurso", passo.Recurso, "")
+						i, _ = ct.indicePasso(passo.OnError)
+						i--
+						continue
+					}
 					return Falha(p, fmt.Sprintf("%s: %v", passo.Recurso, err))
 				}
 				if passo.SaveAs != "" {
@@ -117,6 +156,12 @@ func Avancar(ctx context.Context, ct *Contrato, p *Pedido, cart *Carteira, amb A
 				return perguntarPelosGanchos(p, pg.Pergunta)
 			}
 			if err != nil {
+				if ct.Declarativo && passo.OnError != "" {
+					p.registrar("erro_recurso", passo.Recurso, "")
+					i, _ = ct.indicePasso(passo.OnError)
+					i--
+					continue
+				}
 				return Falha(p, fmt.Sprintf("%s: %v", passo.Recurso, err))
 			}
 			chave := passo.SaveAs

@@ -181,6 +181,9 @@ var parametrosDeTelefone = []string{"phone", "telefone"}
 // caminhoMascarado é o caminho com a query legível (sem percent-encoding: o handler JSON já
 // escapa o que precisa) e os telefones mascarados.
 func caminhoMascarado(u *url.URL) string {
+	if strings.HasPrefix(u.Path, "/midia/qr/") {
+		return "/midia/qr/{token}"
+	}
 	q := u.Query()
 	if len(q) == 0 {
 		return u.Path

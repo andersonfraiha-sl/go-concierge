@@ -22,6 +22,7 @@ const (
 	BlocoMontarTexto  TipoBloco = "montar_texto"
 	BlocoReaproveitar TipoBloco = "reaproveitar"
 	BlocoResponder    TipoBloco = "responder"
+	BlocoDeclarativo  TipoBloco = "declarativo"
 )
 
 // CampoValor é uma entrada do `with` de um recurso. O valor é o payload dinâmico do caso.
@@ -90,7 +91,7 @@ type Entrada struct {
 	no    *yaml.Node
 }
 
-var chavesDePasso = []string{"resource", "choose", "collect", "form", "confirm", "compose", "reuse"}
+var chavesDePasso = []string{"resource", "choose", "collect", "form", "confirm", "compose", "reuse", "switch", "effect", "wait", "finish", "handoff"}
 
 // FluxoDeYAML lê steps, output e params do caso. `escrita` decide se um recurso grava no sistema.
 func FluxoDeYAML(raw []byte, escrita func(recurso string) bool) (Fluxo, error) {
@@ -175,6 +176,13 @@ func blocoDoPrincipal(es []Entrada, escrita func(string) bool) (Bloco, error) {
 	principal, resto, ok := separarPrincipal(es)
 	if !ok {
 		return Bloco{}, fmt.Errorf("nenhuma chave conhecida (esperava %v)", chavesDePasso)
+	}
+	if slices.Contains([]string{"switch", "effect", "wait", "finish", "handoff"}, principal.Chave) {
+		_, extra, err := separar(es)
+		if err != nil {
+			return Bloco{}, err
+		}
+		return Bloco{Tipo: BlocoDeclarativo, Extra: extra}, nil
 	}
 	if principal.Chave != "resource" && len(resto) > 0 {
 		return Bloco{}, fmt.Errorf("chave %q não cabe em um passo %s", resto[0].Chave, principal.Chave)
@@ -468,6 +476,11 @@ func passosEResposta(blocos []Bloco) (steps, output *yaml.Node, err error) {
 func passoDe(b Bloco) ([]Par, error) {
 	extra := extraPares(b.Extra)
 	switch b.Tipo {
+	case BlocoDeclarativo:
+		if len(extra) == 0 {
+			return nil, errors.New("passo declarativo vazio")
+		}
+		return extra, nil
 	case BlocoBuscar, BlocoGravar:
 		return slices.Concat([]Par{{"resource", b.Recurso}}, comPares(b.Com), opc("save_as", b.GuardarEm), extra), nil
 	case BlocoEscolha:

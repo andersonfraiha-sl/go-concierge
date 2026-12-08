@@ -2,6 +2,21 @@
   "assistente": "agentes/concierge",
   "skills": [
     {
+      "nome": "boleto",
+      "id": "boleto",
+      "titulo": "Boleto",
+      "descricao": "Consulta o boleto da taxa condominial da unidade e mês de vencimento informados. Perguntas sobre vencimento geral, aluguel e contestações de valores seguem por outros atendimentos.",
+      "resumo": "Consulta e entrega o boleto condominial de uma unidade vinculada.",
+      "icone": "file-text",
+      "escrita": false,
+      "tipo": "operador",
+      "recursos": [
+        "gruvi.bff.building-operation.get-company-by-document-controller-handle",
+        "gruvi.bff.building-operation.get-unit-fee-by-unit-id-controller-handle"
+      ],
+      "caminho": "agentes/concierge/agentes/boleto"
+    },
+    {
       "nome": "codigo-retirada",
       "id": "codigo_retirada",
       "titulo": "Código de Retirada",
@@ -66,8 +81,8 @@
       "nome": "faq",
       "id": "",
       "titulo": "faq",
-      "descricao": "dúvidas gerais e operacionais do condomínio — horários (portaria, piscina), endereço, contato da administradora, taxa e boleto — respondidas só com a base de perguntas frequentes",
-      "resumo": "Responde dúvidas gerais: horários, endereço, contato, boleto.",
+      "descricao": "dúvidas gerais e operacionais do condomínio — horários (portaria, piscina), endereço, contato da administradora, valor da taxa e dia geral de vencimento condominial — respondidas só com a base de perguntas frequentes",
+      "resumo": "Responde dúvidas gerais: horários, endereço, contato e vencimento da taxa condominial.",
       "icone": "",
       "escrita": false,
       "tipo": "operador",

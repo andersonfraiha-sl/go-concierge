@@ -47,6 +47,9 @@ func (g *GravadorPostgres) Gravar(ctx context.Context, r atende.RegistroSessao, 
 		}
 		return errors.Join(atende.ErrGravacaoNaoAplicada, err)
 	}
+	if cart.Revisao != nil {
+		*cart.Revisao++
+	}
 	return nil
 }
 

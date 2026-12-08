@@ -12,10 +12,11 @@ import (
 )
 
 type Fake struct {
-	mu      sync.Mutex
-	pedidos map[string]map[string][]byte
-	donos   map[string]string
-	sortear func() string
+	mu       sync.Mutex
+	pedidos  map[string]map[string][]byte
+	donos    map[string]string
+	sortear  func() string
+	reservas map[string]bool
 }
 
 func NovoFake() *Fake {
@@ -150,4 +151,25 @@ func (f *Fake) carteira(c escopo.Contato) (Carteira, error) {
 		}
 	}
 	return Montar(c, pedidos), nil
+}
+
+func (f *Fake) ReservarEntrega(_ context.Context, c escopo.Contato, protocolo, chave string) (bool, error) {
+	if err := ValidarContato(c); err != nil {
+		return false, err
+	}
+	c = c.Canonico()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.pedidos[c.ChavePessoa()][protocolo]; !ok {
+		return false, errors.New("pedido não encontrado")
+	}
+	if f.reservas == nil {
+		f.reservas = map[string]bool{}
+	}
+	k := c.ChavePessoa() + "\x00" + protocolo + "\x00" + chave
+	if f.reservas[k] {
+		return false, nil
+	}
+	f.reservas[k] = true
+	return true, nil
 }

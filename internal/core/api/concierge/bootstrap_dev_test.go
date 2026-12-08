@@ -50,6 +50,71 @@ func TestBootstrapAtendeDevSemeiaCanalECasosNaPrimeiraCriacao(t *testing.T) {
 	}
 }
 
+func TestImportacaoSeletivaDeBoletoPreservaEmpresaEPreparaEmpresaNova(t *testing.T) {
+	db := bancotest.Novo(t)
+	pg := catalogo.NovoPostgres(db.Ent)
+	raiz := filepath.Join("..", "..", "..", "..", "seeds", "catalogo")
+	arquivos, err := catalogo.LerDisco(raiz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefixo = "agentes/concierge/agentes/boleto/"
+	const router = "agentes/concierge/routers/rotas.md"
+	var anterior []catalogo.Arquivo
+	staging := t.TempDir()
+	for _, arquivo := range arquivos {
+		if strings.HasPrefix(arquivo.Caminho, prefixo) {
+			gravarArquivo(t, staging, arquivo.Caminho, string(arquivo.Conteudo))
+			continue
+		}
+		if arquivo.Caminho == router {
+			arquivo.Conteudo = []byte("roteador personalizado")
+		}
+		anterior = append(anterior, arquivo)
+	}
+	if _, err := pg.Substituir(t.Context(), anterior); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(t.Context(), `INSERT INTO company_use_cases(id,company_id,use_case_id,enabled,default_available,roles,updated_at) VALUES($1,'empresa-existente','encomendas',false,false,ARRAY['operator'],now())`, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := substituirCatalogo(t.Context(), pg, staging); err != nil {
+		t.Fatal(err)
+	}
+	var conteudo []byte
+	if err := db.Pool.QueryRow(t.Context(), `SELECT content FROM catalog_files WHERE path=$1`, router).Scan(&conteudo); err != nil || string(conteudo) != "roteador personalizado" {
+		t.Fatalf("roteador personalizado: %q, erro=%v", conteudo, err)
+	}
+	var visibilidade string
+	if err := db.Pool.QueryRow(t.Context(), `SELECT visibility FROM use_cases WHERE id='boleto'`).Scan(&visibilidade); err != nil || visibilidade != "private" {
+		t.Fatalf("visibilidade de boleto=%q erro=%v", visibilidade, err)
+	}
+	var ativos int
+	if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM company_use_cases WHERE company_id='empresa-existente' AND use_case_id='boleto'`).Scan(&ativos); err != nil || ativos != 0 {
+		t.Fatalf("boleto ativado automaticamente na empresa existente: %d, erro=%v", ativos, err)
+	}
+	for range 2 {
+		if _, err := db.Pool.Exec(t.Context(), `INSERT INTO company_use_cases(id,company_id,use_case_id,enabled,default_available,roles,updated_at) SELECT $1,'empresa-existente',id,true,true,'{}'::text[],now() FROM use_cases WHERE id='boleto' ON CONFLICT (company_id,use_case_id) DO NOTHING`, uuid.New()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM company_use_cases WHERE company_id='empresa-existente' AND use_case_id='boleto' AND enabled AND default_available`).Scan(&ativos); err != nil || ativos != 1 {
+		t.Fatalf("ativação explícita de boleto: %d, erro=%v", ativos, err)
+	}
+	var enabled, disponivel bool
+	var roles []string
+	if err := db.Pool.QueryRow(t.Context(), `SELECT enabled,default_available,roles FROM company_use_cases WHERE company_id='empresa-existente' AND use_case_id='encomendas'`).Scan(&enabled, &disponivel, &roles); err != nil || enabled || disponivel || !slices.Equal(roles, []string{"operator"}) {
+		t.Fatalf("configuração anterior alterada: enabled=%v disponivel=%v roles=%v erro=%v", enabled, disponivel, roles, err)
+	}
+	cfg := configBootstrapDev{CompanyID: "empresa-nova", Tenant: "tenant-novo", Telefone: "5511999999999", APIBaseURL: "https://atende.test/v2", APIKey: "ficticia", WebhookSecret: "ficticio"}
+	if err := semearBootstrapDevAtende(t.Context(), "dev", true, db, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM company_use_cases WHERE company_id=$1 AND use_case_id='boleto' AND enabled AND default_available`, cfg.CompanyID).Scan(&ativos); err != nil || ativos != 1 {
+		t.Fatalf("boleto da empresa nova: %d, erro=%v", ativos, err)
+	}
+}
+
 func TestBootstrapAtendeDevReinicioPreservaAlteracoesERemocoes(t *testing.T) {
 	db := bancotest.Novo(t)
 	for _, id := range []string{"caso_a", "caso_b"} {
@@ -237,14 +302,14 @@ func TestBootstrapCatalogoRealNoBancoVazioEReinicio(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows.Close()
-	if !slices.Equal(ids, []string{"codigo_retirada", "encomendas", "liberacao_visitante", "listar_unidade"}) {
+	if !slices.Equal(ids, []string{"boleto", "codigo_retirada", "encomendas", "liberacao_visitante", "listar_unidade"}) {
 		t.Fatalf("casos habilitados: %v", ids)
 	}
 	var total int
 	if err := db.Pool.QueryRow(t.Context(), `SELECT count(*) FROM use_cases`).Scan(&total); err != nil {
 		t.Fatal(err)
 	}
-	if total != 4 {
+	if total != 5 {
 		t.Fatalf("total de casos: %d", total)
 	}
 	pg := catalogo.NovoPostgres(db.Ent)

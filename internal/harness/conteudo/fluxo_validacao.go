@@ -163,6 +163,8 @@ func problemasDeResponder(blocos []Bloco) []ProblemaFluxo {
 		}
 	}
 	switch {
+	case respostas == 0 && slices.ContainsFunc(blocos, func(b Bloco) bool { return b.Tipo == BlocoDeclarativo }):
+		return problemas
 	case respostas == 0:
 		problemas = append(problemas, Erro("", "SEM_RESPONDER", "O fluxo precisa terminar com um Responder."))
 	case respostas == 1 && outros == 0:

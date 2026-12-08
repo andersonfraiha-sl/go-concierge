@@ -1,6 +1,7 @@
 package conteudo
 
 import (
+	"bytes"
 	"fmt"
 	"gopkg.in/yaml.v3"
 	"sort"
@@ -51,6 +52,22 @@ func ParseCaso(raw []byte) (*Caso, error) {
 	var c Caso
 	if err := yaml.Unmarshal(raw, &c); err != nil {
 		return nil, fmt.Errorf("caso.yaml inválido: %w", err)
+	}
+	declarativo := false
+	for _, passo := range c.Steps {
+		for _, chave := range []string{"switch", "effect", "wait", "finish", "handoff", "on_error"} {
+			if _, ok := passo[chave]; ok {
+				declarativo = true
+			}
+		}
+	}
+	if declarativo {
+		dec := yaml.NewDecoder(bytes.NewReader(raw))
+		dec.KnownFields(true)
+		var estrito Caso
+		if err := dec.Decode(&estrito); err != nil {
+			return nil, fmt.Errorf("caso.yaml inválido: %w", err)
+		}
 	}
 	if strings.TrimSpace(c.ID) == "" {
 		return nil, fmt.Errorf("caso.yaml sem `id`")

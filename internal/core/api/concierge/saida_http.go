@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"go-concierge/internal/entrada"
 	atende "go-concierge/internal/harness/atendimento"
@@ -22,7 +23,12 @@ import (
 
 type servidorSaida struct{ http *http.Server }
 
-func iniciarSaidaHTTP(sender atende.Sender, transferidor atende.Transferidor) (*servidorSaida, *atende.ClienteSaida, error) {
+type configSaida struct {
+	midias *midias
+	pool   *pgxpool.Pool
+}
+
+func iniciarSaidaHTTP(sender atende.Sender, transferidor atende.Transferidor, configs ...configSaida) (*servidorSaida, *atende.ClienteSaida, error) {
 	if sender == nil || transferidor == nil {
 		return nil, nil, errors.New("serviços de saída ausentes")
 	}
@@ -36,6 +42,14 @@ func iniciarSaidaHTTP(sender atende.Sender, transferidor atende.Transferidor) (*
 		return nil, nil, err
 	}
 	mux := http.NewServeMux()
+	config := configSaida{midias: novasMidias("")}
+	if len(configs) > 0 {
+		config = configs[0]
+		if config.midias == nil {
+			config.midias = novasMidias("")
+		}
+	}
+	registro := novoRegistroSaida(config.pool)
 	mux.HandleFunc("POST /interno/core/v1/saida", func(w http.ResponseWriter, r *http.Request) {
 		if !hmac.Equal([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) {
 			http.Error(w, "não autorizado", http.StatusUnauthorized)
@@ -53,15 +67,49 @@ func iniciarSaidaHTTP(sender atende.Sender, transferidor atende.Transferidor) (*
 			http.Error(w, "comando inválido", http.StatusBadRequest)
 			return
 		}
+		if cmd.Conteudo != nil && (cmd.Operacao != "enviar" || cmd.Texto != "" || strings.TrimSpace(cmd.Chave) == "" || validarConteudo(*cmd.Conteudo) != nil) {
+			http.Error(w, "comando inválido", http.StatusBadRequest)
+			return
+		}
 		ctx, cancelar := context.WithTimeout(context.WithoutCancel(r.Context()), 120*time.Second)
 		defer cancelar()
 		resultado := entrada.ResultadoSaida{}
+		if cmd.Chave != "" {
+			novo, anterior, err := registro.iniciar(ctx, cmd)
+			if err != nil {
+				http.Error(w, "não foi possível registrar o comando", http.StatusConflict)
+				return
+			}
+			if !novo {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(anterior)
+				return
+			}
+		}
 		if cmd.Operacao == "enviar" {
-			err := sender.Enviar(ctx, cmd.Destino, cmd.Texto)
+			var err error
+			if cmd.Conteudo == nil {
+				err = sender.Enviar(ctx, cmd.Destino, cmd.Texto)
+			} else if cmd.Conteudo.Tipo == "texto" {
+				err = sender.Enviar(ctx, cmd.Destino, cmd.Conteudo.Texto)
+			} else {
+				conteudo := *cmd.Conteudo
+				if conteudo.Tipo == "imagem" {
+					conteudo.URL, err = config.midias.criar(conteudo.QR)
+					conteudo.QR = ""
+				}
+				if err == nil {
+					err = despacharConteudo(ctx, sender, cmd.Destino, conteudo)
+				}
+			}
 			if err == nil {
 				resultado.Resultado = "enviada"
 			} else {
 				resultado.Resultado, resultado.Erro = "falha", err.Error()
+				var incerta *entrada.EntregaIncerta
+				if errors.As(err, &incerta) {
+					resultado.Resultado = "incerta"
+				}
 				var parcial *entrada.EntregaParcial
 				if errors.As(err, &parcial) {
 					resultado.Partes = append([]string(nil), parcial.Partes...)
@@ -87,6 +135,11 @@ func iniciarSaidaHTTP(sender atende.Sender, transferidor atende.Transferidor) (*
 				if outbox, ok := sender.(*atende.Outbox); ok {
 					outbox.RegistrarTransbordo(cmd.Destino, cmd.Motivo, err == nil, resultado.Erro)
 				}
+			}
+		}
+		if cmd.Chave != "" {
+			if err := registro.concluir(ctx, cmd, resultado); err != nil {
+				resultado = erroRegistro(err)
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")

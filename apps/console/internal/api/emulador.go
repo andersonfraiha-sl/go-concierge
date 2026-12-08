@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go-concierge/internal/entrada"
 )
 
 // Emulador faz o papel do ATENDE do outro lado: recebe por HTTP as respostas que o
@@ -26,12 +28,13 @@ type Emulador struct {
 
 // Entregue é uma mensagem que o ATENDE emulado recebeu do concierge.
 type Entregue struct {
-	SessaoID  string    `json:"session_id,omitempty"`
-	ID        string    `json:"id"`
-	Protocolo string    `json:"protocol"`
-	Texto     string    `json:"message"`
-	Quando    time.Time `json:"receivedAt"`
-	Status    string    `json:"status"`
+	SessaoID  string                 `json:"session_id,omitempty"`
+	ID        string                 `json:"id"`
+	Protocolo string                 `json:"protocol"`
+	Texto     string                 `json:"message"`
+	Conteudo  *entrada.ConteudoSaida `json:"conteudo,omitempty"`
+	Quando    time.Time              `json:"receivedAt"`
+	Status    string                 `json:"status"`
 }
 
 func NewEmulador() *Emulador { return &Emulador{recebido: map[string][]Entregue{}} }
@@ -40,11 +43,12 @@ func NewEmulador() *Emulador { return &Emulador{recebido: map[string][]Entregue{
 func (e *Emulador) Handler(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	var corpo struct {
-		Protocol  string `json:"protocol"`
-		SessionID string `json:"session_id"`
-		Message   string `json:"message"`
+		Protocol  string                 `json:"protocol"`
+		SessionID string                 `json:"session_id"`
+		Message   string                 `json:"message"`
+		Conteudo  *entrada.ConteudoSaida `json:"conteudo"`
 	}
-	if err := json.Unmarshal(raw, &corpo); err != nil || corpo.Protocol == "" || strings.TrimSpace(corpo.Message) == "" {
+	if err := json.Unmarshal(raw, &corpo); err != nil || corpo.Protocol == "" || (strings.TrimSpace(corpo.Message) == "" && (corpo.Conteudo == nil || (corpo.Conteudo.Tipo != "imagem" && corpo.Conteudo.Tipo != "documento") || strings.TrimSpace(corpo.Conteudo.URL) == "")) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		w.Write([]byte(`{"error":"esperado {protocol, message}"}`))
@@ -56,7 +60,7 @@ func (e *Emulador) Handler(w http.ResponseWriter, r *http.Request) {
 	if chave == "" {
 		chave = corpo.Protocol
 	}
-	m := Entregue{SessaoID: corpo.SessionID, ID: "msg_" + strings.ToLower(time.Now().Format("20060102150405")) + "-" + itoa(e.seq), Protocolo: corpo.Protocol, Texto: corpo.Message, Quando: time.Now(), Status: "sent"}
+	m := Entregue{SessaoID: corpo.SessionID, ID: "msg_" + strings.ToLower(time.Now().Format("20060102150405")) + "-" + itoa(e.seq), Protocolo: corpo.Protocol, Texto: corpo.Message, Conteudo: corpo.Conteudo, Quando: time.Now(), Status: "sent"}
 	e.recebido[chave] = append(e.recebido[chave], m)
 	e.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

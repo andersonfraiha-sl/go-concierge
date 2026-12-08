@@ -14,6 +14,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 
+	"go-concierge/internal/entrada"
 	"go-concierge/internal/escopo"
 	harness "go-concierge/internal/harness/agentes"
 	okf "go-concierge/internal/harness/conteudo"
@@ -261,6 +262,7 @@ func ultimasFalas(sess *Sessao, n int) []string {
 }
 
 var reCancelar = regexp.MustCompile(`CANCELA[R]?\s+(P-[A-Z0-9]{8}|P-[A-Z0-9]{5})\b`) // 8 nos novos, 5 nos antigos
+var reIndicaRespostaEntrega = regexp.MustCompile(`reenv|recebi|chegou|(?:manda|mande|envia|envie|enviar).*(?:de novo|novamente)`)
 var reMencionaData = regexp.MustCompile(`\d|janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|hoje|amanh|segunda|terça|terca|quarta|quinta|sexta|sábado|sabado|domingo|fim de semana|semana que vem|próxim|proxim`)
 
 // mencionaData: a mensagem fala de alguma data (dígito, mês, dia da semana, hoje…).
@@ -319,7 +321,8 @@ func corta(s string, n int) string {
 // cofre é o do turno: os slots extraídos da mensagem mascarada voltam aos valores reais
 // antes de entrar no pedido (é dele que a ferramenta lê), e o texto que sai para o modelo,
 // o turno e o histórico volta mascarado.
-func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness.Agente, texto string, historico []*schema.Message, cofre *pii.Cofre) (*harness.Resultado, []PedidoTurno, error) {
+func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness.Agente, texto string, historico []*schema.Message, turnoGanchos ganchos.Turno, revisao uint64) (*harness.Resultado, []PedidoTurno, error) {
+	cofre := turnoGanchos.Cofre()
 	contato := sess.contato()
 	desbloquear := s.bloquearPedidos(contato)
 	defer desbloquear()
@@ -336,17 +339,31 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 	estadosAntes := estadosDe(cart)
 	guardarNoCofre(cofre, cart)
 
+	naSessao := func(p *pedidos.Pedido) bool {
+		if p.SourceSessionID != "" {
+			return p.SourceSessionID == sess.ID
+		}
+		cc, ok := contratos[p.Caso]
+		return !ok || !cc.ct.Declarativo
+	}
+	var abertosDaSessao []*pedidos.Pedido
+	for _, p := range cart.Abertos() {
+		if naSessao(p) && (p.Fluxo == nil || !p.Fluxo.Esperando) {
+			abertosDaSessao = append(abertosDaSessao, p)
+		}
+	}
+
 	ex := s.ExtratorPedidos
 	if ex == nil {
 		ex = pedidos.Regras{}
 	}
-	extracao, err := ex.Extrair(ctx, pedidos.Entrada{Mensagem: texto, Historico: ultimasFalas(sess, 6), Casos: casos, Abertos: cart.Abertos(), Agora: time.Now()})
+	extracao, err := ex.Extrair(ctx, pedidos.Entrada{Mensagem: texto, Historico: ultimasFalas(sess, 6), Casos: casos, Abertos: abertosDaSessao, Agora: time.Now()})
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	if err != nil {
 		passo("aviso", "extrator de pedidos falhou, usando regras: "+err.Error())
-		extracao, _ = pedidos.Regras{}.Extrair(ctx, pedidos.Entrada{Mensagem: texto, Casos: casos, Abertos: cart.Abertos()})
+		extracao, _ = pedidos.Regras{}.Extrair(ctx, pedidos.Entrada{Mensagem: texto, Casos: casos, Abertos: abertosDaSessao})
 		// modelo fora do ar e as regras sem nada: melhor avisar a instabilidade do que
 		// responder "não entendi" a um pedido legítimo
 		if FalhaTemporaria(err) && len(extracao.Pedidos) == 0 && len(extracao.Confirmacoes) == 0 && len(extracao.Cancelar) == 0 && !extracao.Atendente {
@@ -382,8 +399,52 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 	trechos := map[string]string{} // o que o morador disse sobre cada pedido, neste turno
 	var cancelados []string
 
+	respostaAmbigua := false
+	if !extracao.Atendente && len(extracao.Cancelar) == 0 {
+		var esperas []*pedidos.Pedido
+		for _, p := range cart.Abertos() {
+			if p.Estado != pedidos.ComAtendente && p.Fluxo != nil && p.Fluxo.Esperando && p.SourceSessionID != "" && p.SourceSessionID == sess.ID {
+				esperas = append(esperas, p)
+			}
+		}
+		if len(esperas) > 0 {
+			copia := *esperas[0]
+			fluxo := *copia.Fluxo
+			copia.Fluxo = &fluxo
+			if pedidos.ResponderEntrega(&copia, texto) {
+				casosEmEspera := map[string]bool{}
+				for _, p := range esperas {
+					casosEmEspera[p.Caso] = true
+				}
+				extracao.Pedidos = slices.DeleteFunc(extracao.Pedidos, func(pe pedidos.PedidoExtraido) bool {
+					return casosEmEspera[pe.Caso]
+				})
+				if len(esperas) == 1 {
+					pedidos.ResponderEntrega(esperas[0], texto)
+					extracao.Confirmacoes = nil
+					tocados[esperas[0].Protocolo] = esperas[0]
+					consumida = true
+					extracao.Restante = ""
+				} else {
+					respostaAmbigua = true
+				}
+			} else {
+				if reIndicaRespostaEntrega.MatchString(normalizar(texto)) {
+					respostaAmbigua = true
+				}
+				if extracao.Restante == "" && len(extracao.Pedidos) == 0 && len(extracao.Confirmacoes) == 0 {
+					extracao.Restante = texto
+				}
+			}
+		}
+	}
+	if respostaAmbigua {
+		extracao.Pedidos = nil
+		extracao.Confirmacoes = nil
+		extracao.Restante = ""
+	}
 	for _, c := range extracao.Confirmacoes {
-		if p := cart.Por(c.Protocolo); p != nil && p.Estado == pedidos.Confirmando {
+		if p := cart.Por(c.Protocolo); p != nil && naSessao(p) && p.Estado == pedidos.Confirmando {
 			if p.Confirmacao != nil && p.Confirmacao.Entregue != nil && !*p.Confirmacao.Entregue {
 				tocados[p.Protocolo] = p
 				consumida = true
@@ -415,8 +476,14 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 		if pe.Protocolo != "" {
 			p = cart.Por(pe.Protocolo)
 		}
-		if p == nil || !p.Aberto() {
-			p = cart.AbertoDoCaso(pe.Caso)
+		if p == nil || !p.Aberto() || p.Caso != pe.Caso || !naSessao(p) || p.Fluxo != nil && p.Fluxo.Esperando {
+			p = nil
+			for _, candidato := range abertosDaSessao {
+				if candidato.Caso == pe.Caso && candidato.Aberto() {
+					p = candidato
+					break
+				}
+			}
 		}
 		if p == nil {
 			sess.mu.Lock()
@@ -424,6 +491,7 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 			sess.mu.Unlock()
 			p = cart.Novo(cc.ct, cc.agente, contato.CondoID, pedidos.Origem{ProtocoloAtende: sess.Protocolo, Turno: numeroTurno})
 			p.SourceSessionID = sess.ID
+			abertosDaSessao = append(abertosDaSessao, p)
 			passo("pedido", p.Protocolo+" aberto: "+cc.ct.Caso.Name)
 			anota(p, "aberto")
 			// pedido novo sem nenhuma menção a data na mensagem: data extraída é invenção
@@ -465,8 +533,12 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 	// valores que o morador der, mas não perguntam nada. Quando o ativo termina
 	// (concluído, cancelado, falhou), o próximo da fila é puxado no mesmo turno, para o
 	// morador já receber a pergunta dele.
-	var partes, perguntas []string
+	var partes, perguntas, entregasHistorico []string
 	precisaRedigir := false
+	if respostaAmbigua {
+		perguntas = append(perguntas, "Pode esclarecer a qual pedido e envio você se refere?")
+		precisaRedigir = true
+	}
 	transbordo := ""
 	if len(cancelados) > 0 {
 		partes = append(partes, cancelados...)
@@ -474,7 +546,7 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 	}
 	var fila []*pedidos.Pedido
 	for _, p := range cart.Abertos() {
-		if p.Estado != pedidos.ComAtendente {
+		if p.Estado != pedidos.ComAtendente && naSessao(p) && (p.Fluxo == nil || !p.Fluxo.Esperando) {
 			if _, ok := contratos[p.Caso]; ok {
 				fila = append(fila, p)
 			}
@@ -488,13 +560,74 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 		}
 	}
 	for len(fila) > 0 {
+		if extracao.Atendente || respostaAmbigua {
+			break
+		}
 		p := fila[0]
 		ativo = p
 		if _, ok := tocados[p.Protocolo]; !ok && p.Pendencia != nil {
 			break // a pergunta em aberto volta pelo lembrete, abaixo
 		}
 		cc := contratos[p.Caso]
+		if cc.ct.Declarativo {
+			if err := s.salvarCarteira(ctx, contato, cart); err != nil {
+				return nil, nil, err
+			}
+		}
 		saida := pedidos.Avancar(ctx, cc.ct, p, &cart, amb)
+		for saida.Tipo == "entrega" {
+			if saida.Entrega == nil {
+				return nil, nil, errors.New("pedido retornou entrega inválida")
+			}
+			conteudo := &saida.Entrega.Conteudo
+			textoSaida := conteudo.Texto
+			if conteudo.Tipo == "imagem" {
+				textoSaida = conteudo.Legenda
+			} else if conteudo.Tipo == "documento" {
+				textoSaida = "[envio de documento]"
+			}
+			validada := s.antesDeResponder(ctx, sess, turnoGanchos, mascarado(cofre, textoSaida))
+			if validada.trocada {
+				return nil, nil, errors.New("envio de conteúdo bloqueado por regra")
+			}
+			if conteudo.Tipo == "texto" {
+				conteudo.Texto = validada.texto
+			} else if conteudo.Tipo == "imagem" {
+				conteudo.Legenda = validada.texto
+			}
+			if err := s.despacharEntregaPedido(ctx, sess, contato, cart, p, saida.Entrega, revisao); err != nil {
+				if errors.Is(err, errEntregaReconciliada) {
+					if p.Fluxo.Entregas[saida.Entrega.Chave] == "enviada" {
+						if conteudo.Tipo == "texto" {
+							entregasHistorico = append(entregasHistorico, mascarado(cofre, conteudo.Texto))
+						} else {
+							entregasHistorico = append(entregasHistorico, "["+conteudo.Tipo+" enviada]")
+						}
+					}
+					msgs := append(append([]*schema.Message(nil), historico...), schema.UserMessage(texto))
+					for _, entrega := range entregasHistorico {
+						msgs = append(msgs, schema.AssistantMessage(entrega, nil))
+					}
+					return &harness.Resultado{Agente: rel, Rota: rota, Uso: uso, Mensagens: msgs, Registros: registros}, turnos, nil
+				}
+				return nil, nil, err
+			}
+			if p.Fluxo.Entregas[saida.Entrega.Chave] == "enviada" {
+				conteudo := saida.Entrega.Conteudo
+				switch conteudo.Tipo {
+				case "texto":
+					entregasHistorico = append(entregasHistorico, mascarado(cofre, conteudo.Texto))
+				case "imagem", "documento":
+					entregasHistorico = append(entregasHistorico, "["+conteudo.Tipo+" enviada]")
+				}
+			}
+			saida = pedidos.Avancar(ctx, cc.ct, p, &cart, amb)
+		}
+		if cc.ct.Declarativo {
+			if err := s.salvarCarteira(ctx, contato, cart); err != nil {
+				return nil, nil, err
+			}
+		}
 		if amb.escritaIniciada {
 			ctxSalvar, cancelar := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			err := s.salvarCarteira(ctxSalvar, contato, cart)
@@ -514,8 +647,13 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 			perguntas = append(perguntas, saida.Texto)
 			precisaRedigir = true
 		case "concluido":
+			if strings.TrimSpace(saida.Texto) != "" {
+				partes = append(partes, saida.Texto)
+				precisaRedigir = true
+			}
+		case "transbordo":
 			partes = append(partes, saida.Texto)
-			precisaRedigir = true
+			transbordo = saida.Motivo
 		case "cancelado":
 			partes = append(partes, textoDoCancelamento(p, saida))
 			precisaRedigir = true
@@ -551,7 +689,7 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 				}
 			}
 		}
-		if p.Aberto() && p.Estado != pedidos.ComAtendente {
+		if p.Aberto() && p.Estado != pedidos.ComAtendente && (p.Fluxo == nil || !p.Fluxo.Esperando) {
 			break // o ativo ainda está em andamento: os outros esperam
 		}
 		fila = fila[1:] // terminou: o próximo da fila é puxado neste mesmo turno
@@ -602,7 +740,7 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 	// convidado a responder, cancelar ou chamar o atendente; com AtendenteAposVezes o
 	// pedido vai ao atendente (transbordo) em vez de ficar aberto para sempre.
 	for _, p := range cart.Abertos() {
-		if _, ok := tocados[p.Protocolo]; ok || p.Estado == pedidos.ComAtendente {
+		if _, ok := tocados[p.Protocolo]; ok || respostaAmbigua || !naSessao(p) || p.Estado == pedidos.ComAtendente || p.Fluxo != nil && p.Fluxo.Esperando {
 			continue
 		}
 		if ativo != nil && p.Protocolo != ativo.Protocolo {
@@ -649,6 +787,9 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 				if p.Estado == pedidos.ComAtendente {
 					continue
 				}
+				if p.SourceSessionID != sess.ID && (p.Fluxo != nil || p.SourceSessionID != "") {
+					continue
+				}
 				cc, ok := contratos[p.Caso]
 				if !ok {
 					continue
@@ -672,14 +813,6 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 			if len(pend) > 0 {
 				transbordo += "; pedidos pendentes: " + strings.Join(pend, "; ")
 				passo("pedido", "ao atendente: "+strings.Join(pend, "; "))
-			}
-			if len(partes) == 0 && sess.Destino.Conector != "atende" {
-				if extracao.Atendente {
-					partes = append(partes, "Vou solicitar o atendimento de uma pessoa da administração. Ainda não tenho confirmação de que ela assumiu a conversa.")
-				} else {
-					partes = append(partes, "Vou solicitar que uma pessoa da administração continue com você. Ainda não tenho confirmação de que ela assumiu a conversa.")
-				}
-				precisaRedigir = true
 			}
 			perguntas = nil // quem pergunta agora é o atendente
 		}
@@ -707,7 +840,13 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 
 	conteudo := strings.TrimSpace(strings.Join(append(partes, perguntas...), "\n\n"))
 	if conteudo == "" {
-		if transbordo == "" || sess.Destino.Conector != "atende" {
+		silencioso := false
+		for _, turno := range turnos {
+			if turno.Evento == "concluido" || turno.Evento == "espera_entrega" {
+				silencioso = true
+			}
+		}
+		if !silencioso && (transbordo == "" || sess.Destino.Conector != "atende") {
 			conteudo = "Não entendi o que você precisa. Pode me dizer de outra forma, ou dizer que quer falar com um atendente?"
 			precisaRedigir = true
 		}
@@ -719,6 +858,13 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 		if s.transferidorDisponivel(sess.Destino) {
 			aviso = "Vou solicitar que uma pessoa da administração assuma este protocolo. Ainda não tenho confirmação de que ela assumiu a conversa."
 		}
+		if strings.TrimSpace(resposta) != "" {
+			resposta += "\n\n"
+		}
+		resposta += aviso
+		precisaRedigir = false
+	} else if transbordo != "" && sess.Destino.Conector == "atende-emulado" {
+		aviso := "Vou solicitar que uma pessoa da administração assuma este protocolo. Ainda não tenho confirmação de que ela assumiu a conversa."
 		if strings.TrimSpace(resposta) != "" {
 			resposta += "\n\n"
 		}
@@ -748,7 +894,13 @@ func (s *Servico) turnoComPedidos(ctx context.Context, sess *Sessao, ag *harness
 
 	msgs := make([]*schema.Message, 0, len(historico)+2)
 	msgs = append(msgs, historico...)
-	msgs = append(msgs, schema.UserMessage(texto), schema.AssistantMessage(resposta, nil))
+	msgs = append(msgs, schema.UserMessage(texto))
+	for _, entrega := range entregasHistorico {
+		msgs = append(msgs, schema.AssistantMessage(entrega, nil))
+	}
+	if resposta != "" {
+		msgs = append(msgs, schema.AssistantMessage(resposta, nil))
+	}
 	return &harness.Resultado{Resposta: resposta, Agente: rel, Rota: rota, Uso: uso, Mensagens: msgs, Transbordo: transbordo, Registros: registros}, turnos, nil
 }
 
@@ -791,7 +943,7 @@ func (s *Servico) marcarConfirmacoesEntregues(ctx context.Context, contato escop
 // marcarPedidosAoAtendente passa ao atendente os pedidos que o turno deixou pendentes,
 // depois que a transferência foi confirmada. É mudança de estado: grava já, sem esperar o
 // lote depois da resposta.
-func (s *Servico) marcarPedidosAoAtendente(ctx context.Context, contato escopo.Contato, turnos []PedidoTurno) error {
+func (s *Servico) marcarPedidosAoAtendente(ctx context.Context, contato escopo.Contato, sessaoID string, turnos []PedidoTurno) error {
 	pendentes := map[string]string{}
 	for _, turno := range turnos {
 		if turno.Evento == "transbordo_pendente" {
@@ -803,19 +955,72 @@ func (s *Servico) marcarPedidosAoAtendente(ctx context.Context, contato escopo.C
 	}
 	desbloquear := s.bloquearPedidos(contato)
 	defer desbloquear()
-	cart, err := s.carteiraDoTurno(ctx, contato)
-	if err != nil {
-		return err
-	}
-	for protocolo, resumo := range pendentes {
-		if p := cart.Por(protocolo); p != nil {
-			switch p.Estado {
-			case pedidos.Coletando, pedidos.Pronto, pedidos.Confirmando:
-				pedidos.AoAtendente(p, resumo)
+	for tentativa := 0; tentativa < 8; tentativa++ {
+		cart, err := s.carteiraDoTurno(ctx, contato)
+		if err != nil {
+			return err
+		}
+		for protocolo, resumo := range pendentes {
+			if p := cart.Por(protocolo); p != nil {
+				if p.SourceSessionID != sessaoID && (p.Fluxo != nil || p.SourceSessionID != "") {
+					continue
+				}
+				switch p.Estado {
+				case pedidos.Coletando, pedidos.Pronto, pedidos.Confirmando:
+					pedidos.AoAtendente(p, resumo)
+				case pedidos.Executando:
+					if p.Fluxo != nil {
+						p.Fluxo.Esperando = false
+						p.Fluxo.Resposta = ""
+						pedidos.AoAtendente(p, resumo)
+					}
+				}
 			}
 		}
+		if err := s.salvarCarteira(ctx, contato, cart); !errors.Is(err, pedidos.ErrRevisaoConflitante) {
+			return err
+		}
 	}
-	return s.salvarCarteira(ctx, contato, cart)
+	return pedidos.ErrRevisaoConflitante
+}
+
+func (s *Servico) interromperPedidosDaSessao(ctx context.Context, sess *Sessao, encerramento bool) (bool, error) {
+	contato := sess.contato()
+	if s.Pedidos == nil || contato.Telefone == "" || sess.ID == "" {
+		return true, nil
+	}
+	desbloquear, obtido := s.tentarBloquearPedidos(contato)
+	if !obtido {
+		return false, nil
+	}
+	defer desbloquear()
+	for tentativa := 0; tentativa < 8; tentativa++ {
+		cart, err := s.carregarCarteira(ctx, contato)
+		if err != nil {
+			return true, err
+		}
+		alterado := false
+		for _, p := range cart.Pedidos {
+			if p.SourceSessionID != sess.ID || p.Fluxo == nil || p.Estado != pedidos.Executando {
+				continue
+			}
+			p.Fluxo.Esperando = false
+			p.Fluxo.Resposta = ""
+			if encerramento {
+				pedidos.Cancelar(p, pedidos.OrigemSistema, "protocolo encerrado")
+			} else {
+				pedidos.AoAtendente(p, "Atendimento assumido por uma pessoa durante o fluxo de entrega.")
+			}
+			alterado = true
+		}
+		if !alterado {
+			return true, nil
+		}
+		if err := s.salvarCarteira(ctx, contato, cart); !errors.Is(err, pedidos.ErrRevisaoConflitante) {
+			return true, err
+		}
+	}
+	return true, pedidos.ErrRevisaoConflitante
 }
 
 // ---- ações do atendente ------------------------------------------------------------------
@@ -1111,4 +1316,120 @@ func renomearTodos(r *strings.Replacer, textos []string) []string {
 		out[i] = r.Replace(t)
 	}
 	return out
+}
+
+var errEntregaReconciliada = errors.New("resultado de entrega reconciliado após conflito")
+
+type registroResultadoEntrega interface {
+	RegistrarResultadoEntrega(context.Context, escopo.Contato, string, string, string) (int64, error)
+}
+
+type reservaEntregaPedido interface {
+	ReservarEntrega(context.Context, escopo.Contato, string, string) (bool, error)
+}
+
+func (s *Servico) despacharEntregaPedido(ctx context.Context, sess *Sessao, contato escopo.Contato, cart pedidos.Carteira, p *pedidos.Pedido, entrega *pedidos.EntregaPedido, revisao uint64) error {
+	if err := s.salvarCarteira(ctx, contato, cart); err != nil {
+		return err
+	}
+	reserva, ok := s.Pedidos.(reservaEntregaPedido)
+	if !ok {
+		return errors.New("persistência não suporta reserva durável de entrega")
+	}
+	reservada, err := reserva.ReservarEntrega(ctx, contato, p.Protocolo, entrega.Chave)
+	if err != nil {
+		return err
+	}
+	resultado := "incerta"
+	if reservada {
+		sender, disponivel := s.Sender.(senderConteudo)
+		if !disponivel {
+			resultado = "falha"
+		} else {
+			verificar := func() bool {
+				sess.mu.Lock()
+				defer sess.mu.Unlock()
+				return !sess.Encerrada && !sess.AtendimentoHumano && sess.revisaoEstado == revisao && (sess.Transbordo == nil || !sess.Transbordo.Ativo)
+			}
+			ctxCancelavel, cancelar := context.WithCancel(ctx)
+			sess.mu.Lock()
+			if sess.Encerrada || sess.AtendimentoHumano || sess.revisaoEstado != revisao || sess.Transbordo != nil && sess.Transbordo.Ativo {
+				cancelar()
+			} else {
+				sess.cancelarEntrega = cancelar
+			}
+			sess.mu.Unlock()
+			if !verificar() || ctxCancelavel.Err() != nil {
+				sess.mu.Lock()
+				sess.cancelarEntrega = nil
+				sess.mu.Unlock()
+				cancelar()
+				return errEntregaSuprimida
+			}
+			ctxEnvio := context.WithValue(ctxCancelavel, chaveControleEntrega{}, verificar)
+			err = sender.EnviarConteudo(ctxEnvio, sess.Destino, entrega.Chave, entrega.Conteudo)
+			sess.mu.Lock()
+			sess.cancelarEntrega = nil
+			sess.mu.Unlock()
+			cancelar()
+			var incerta *entrada.EntregaIncerta
+			var parcial *entrada.EntregaParcial
+			var recusada *saidaRecusada
+			var falha *entregaRecusada
+			switch {
+			case err == nil:
+				resultado = "enviada"
+			case errors.As(err, &incerta), errors.As(err, &parcial):
+				resultado = "incerta"
+			case errors.As(err, &recusada), errors.As(err, &falha), errors.Is(err, errEntregaSuprimida):
+				resultado = "falha"
+			default:
+				resultado = "incerta"
+			}
+		}
+	}
+	ctxSalvar, cancelar := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelar()
+	if registro, ok := s.Pedidos.(registroResultadoEntrega); ok {
+		novaRevisao, err := registro.RegistrarResultadoEntrega(ctxSalvar, contato, p.Protocolo, entrega.Chave, resultado)
+		if err != nil {
+			return err
+		}
+		if cart.Revisao != nil && novaRevisao == *cart.Revisao+1 {
+			*cart.Revisao = novaRevisao
+		}
+	}
+	if err := pedidos.RegistrarEntrega(p, entrega.Chave, resultado); err != nil {
+		return err
+	}
+	err = s.salvarCarteira(ctxSalvar, contato, cart)
+	if !errors.Is(err, pedidos.ErrRevisaoConflitante) {
+		return err
+	}
+	for ctxSalvar.Err() == nil {
+		atual, lerErr := s.carregarCarteira(ctxSalvar, contato)
+		if lerErr != nil {
+			return errors.Join(err, lerErr)
+		}
+		pedidoAtual := atual.Por(p.Protocolo)
+		if pedidoAtual == nil {
+			return err
+		}
+		if registrarErr := pedidos.RegistrarEntrega(pedidoAtual, entrega.Chave, resultado); registrarErr != nil {
+			return errors.Join(err, registrarErr)
+		}
+		salvarErr := s.salvarCarteira(ctxSalvar, contato, atual)
+		if salvarErr == nil {
+			return errors.Join(err, errEntregaReconciliada)
+		}
+		if !errors.Is(salvarErr, pedidos.ErrRevisaoConflitante) {
+			return errors.Join(err, salvarErr)
+		}
+		select {
+		case <-ctxSalvar.Done():
+			return errors.Join(err, ctxSalvar.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	return errors.Join(err, ctxSalvar.Err())
 }

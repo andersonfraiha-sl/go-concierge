@@ -23,6 +23,7 @@ services:
       AUTH_MODE: ${AUTH_MODE:-dev}
       AUTH_DEV_USUARIO: ${AUTH_DEV_USUARIO:-admin-superlogica}
       CONSOLE_REPLY_URL: ${CONSOLE_REPLY_URL:-http://console:8092/emulador/atende/messages}
+      MIDIA_PUBLIC_BASE_URL: ${MIDIA_PUBLIC_BASE_URL:-}
     volumes:
       - ../../okf:/app/okf
       - ../../seeds/catalogo:/app/seeds/catalogo:ro

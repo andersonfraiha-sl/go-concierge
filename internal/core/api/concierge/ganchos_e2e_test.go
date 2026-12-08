@@ -18,6 +18,7 @@ import (
 
 	atendeapi "go-concierge/internal/core/api/atende"
 	okf "go-concierge/internal/core/catalogo/arquivos"
+	"go-concierge/internal/core/dados"
 	pedidospg "go-concierge/internal/core/dados/postgres/pedidos"
 	sessoespg "go-concierge/internal/core/dados/postgres/sessoes"
 	"go-concierge/internal/entrada"
@@ -133,6 +134,36 @@ type ambienteE2E struct {
 
 type canaisE2E struct{ canal canais.Canal }
 
+type pedidosE2E struct {
+	pedidos.Store
+	reservas *dados.PedidosPostgres
+	canal    uuid.UUID
+}
+
+func (p pedidosE2E) ReservarEntrega(ctx context.Context, c escopo.Contato, protocolo, chave string) (bool, error) {
+	return p.reservas.ReservarEntrega(ctx, administradoraE2E, p.canal, c, protocolo, chave)
+}
+
+type senderE2E struct {
+	mu        sync.Mutex
+	conteudos map[string][]entrada.ConteudoSaida
+}
+
+func (s *senderE2E) Enviar(context.Context, entrada.Destino, string) error { return nil }
+
+func (s *senderE2E) EnviarConteudo(_ context.Context, destino entrada.Destino, _ string, conteudo entrada.ConteudoSaida) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.conteudos[destino.Protocolo] = append(s.conteudos[destino.Protocolo], conteudo)
+	return nil
+}
+
+func (s *senderE2E) enviados(protocolo string) []entrada.ConteudoSaida {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.conteudos[protocolo])
+}
+
 func (c canaisE2E) PorID(_ context.Context, empresa string, id uuid.UUID) (canais.Canal, error) {
 	if empresa != c.canal.CompanyID || id != c.canal.ID {
 		return canais.Canal{}, canais.ErrDesconhecido
@@ -179,10 +210,11 @@ func novoAmbienteE2E(t *testing.T) *ambienteE2E {
 	cat := amb.s.cat
 	comToolsDoGruvi(cat)
 	servico := func(telefoneB2C string) *atende.Servico {
+		sender := &senderE2E{conteudos: map[string][]entrada.ConteudoSaida{}}
 		return &atende.Servico{
-			Cat: cat, Agente: "agentes/concierge", Mapeamento: mapeamentoParaPedido{amb.repo}, Canais: canaisE2E{canal}, Sender: &atende.Outbox{},
+			Cat: cat, Agente: "agentes/concierge", Mapeamento: mapeamentoParaPedido{amb.repo}, Canais: canaisE2E{canal}, Sender: &atende.Outbox{Emulado: sender},
 			Sessoes:     atende.NewSessoes(sessoespg.NovoSessaoPostgres(amb.banco)),
-			Pedidos:     pedidospg.NovoPostgres(amb.banco),
+			Pedidos:     pedidosE2E{Store: pedidospg.NovoPostgres(amb.banco), reservas: dados.NovosPedidosPostgres(amb.banco), canal: canalID},
 			TelefoneB2C: telefoneB2C,
 			Config:      harness.Config{Mock: true, Env: func(string) string { return "" }, MCP: gruviMCP, Ganchos: conjunto, Agora: relogio.Agora},
 			Ganchos:     conjunto, Auditoria: auditor, Agora: relogio.Agora,
@@ -254,6 +286,13 @@ func (a *ambienteE2E) falar(t *testing.T, protocolo, telefone, texto string) str
 	itens := svc.Sender.(*atende.Outbox).Itens(sess.ID)
 	if len(itens) == 0 {
 		t.Fatalf("%q: nada enviado ao morador", texto)
+	}
+	if itens[len(itens)-1].Tipo == "texto" {
+		conteudos := svc.Sender.(*atende.Outbox).Emulado.(*senderE2E).enviados(protocolo)
+		if len(conteudos) == 0 {
+			t.Fatalf("%q: conteúdo não registrado", texto)
+		}
+		return conteudos[len(conteudos)-1].Texto
 	}
 	return itens[len(itens)-1].Texto
 }
@@ -337,6 +376,11 @@ func TestE2EGanchosRegrasDeExemplo(t *testing.T) {
 		quer(t, "código de retirada", texto, "Só passo o código de retirada para telefone cadastrado")
 		if amb.gruvi.chamou(ferramentaCodigo) {
 			t.Fatal("o MCP do Gruvi foi chamado para o código de retirada")
+		}
+		for _, conteudo := range amb.svcSemVinculo.Sender.(*atende.Outbox).Emulado.(*senderE2E).enviados("prot-codigo") {
+			if conteudo.Tipo == "imagem" || conteudo.QR != "" {
+				t.Fatalf("QR enviado para contato não cadastrado: %+v", conteudo)
+			}
 		}
 	})
 

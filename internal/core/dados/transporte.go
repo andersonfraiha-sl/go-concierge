@@ -140,7 +140,7 @@ func iniciar(config Config) (*Servidor, *Cliente, *Entrada, error) {
 		return nil, nil, nil, errors.New("repositório de acessos inválido")
 	}
 	gravador, repo, sessoes := config.Turno, config.Canais, config.Sessoes
-	memorias, pedidos, auditoria, acessos := config.Memorias, config.Pedidos, config.Auditoria, config.Acessos
+	memorias, repoPedidos, auditoria, acessos := config.Memorias, config.Pedidos, config.Auditoria, config.Acessos
 	if gravador == nil {
 		return nil, nil, nil, errors.New("gravador de turno ausente")
 	}
@@ -190,7 +190,9 @@ func iniciar(config Config) (*Servidor, *Cliente, *Entrada, error) {
 		}
 		err := gravador.Gravar(r.Context(), cmd.Sessao, cmd.Contato, cmd.Carteira, cmd.Auditoria)
 		resultado, status := "aplicada", http.StatusOK
-		if errors.Is(err, atende.ErrGravacaoRecusada) {
+		if errors.Is(err, pedidos.ErrRevisaoConflitante) {
+			resultado, status = "conflito_revisao", http.StatusConflict
+		} else if errors.Is(err, atende.ErrGravacaoRecusada) {
 			resultado, status = "recusada", http.StatusForbidden
 		} else if errors.Is(err, atende.ErrGravacaoNaoAplicada) {
 			resultado, status = "nao_aplicada", http.StatusUnprocessableEntity
@@ -229,8 +231,8 @@ func iniciar(config Config) (*Servidor, *Cliente, *Entrada, error) {
 	if memorias != nil {
 		registrarMemorias(mux, memorias, token)
 	}
-	if pedidos != nil {
-		registrarPedidos(mux, pedidos, token)
+	if repoPedidos != nil {
+		registrarPedidos(mux, repoPedidos, token)
 	}
 	if auditoria != nil {
 		registrarAuditoria(mux, auditoria, token)
@@ -321,7 +323,13 @@ func (c *Cliente) Gravar(ctx context.Context, r atende.RegistroSessao, contato e
 		return erroIncerto(id, errors.New("resposta inválida da operação de dados"))
 	}
 	if status == http.StatusOK && resposta.Resultado == "aplicada" {
+		if cart.Revisao != nil {
+			*cart.Revisao++
+		}
 		return nil
+	}
+	if status == http.StatusConflict && resposta.Resultado == "conflito_revisao" {
+		return errors.Join(atende.ErrGravacaoNaoAplicada, pedidos.ErrRevisaoConflitante)
 	}
 	if status == http.StatusUnprocessableEntity && resposta.Resultado == "nao_aplicada" {
 		return atende.ErrGravacaoNaoAplicada

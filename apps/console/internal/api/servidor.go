@@ -67,6 +67,7 @@ func novo(cfg httpapp.Config, emulador *Emulador) (http.Handler, error) {
 	for _, rota := range []string{"/api/eu", "/api/atende/", "/api/pedidos", "/api/pedidos/", "/api/memoria", "/api/memorias"} {
 		mux.Handle(rota, proxy)
 	}
+	mux.Handle("GET /midia/qr/", proxy)
 	mux.Handle("POST /emulador/atende/webhook", proxy)
 	mux.Handle("POST /emulador/atende/messages", receber(cfg, emulador))
 	arquivos := web.Arquivos()

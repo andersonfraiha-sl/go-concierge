@@ -117,6 +117,85 @@ func (b *InserirAuditoriaBatchResults) Close() error {
 	return b.br.Close()
 }
 
+const loadDeliveryResults = `-- name: LoadDeliveryResults :batchmany
+SELECT d.protocol, d.delivery_key, COALESCE(d.resultado, '')::text AS resultado
+FROM request_delivery_reservations d JOIN requests r ON r.protocol = d.protocol
+WHERE r.company_id = $1::text AND r.phone_number = $2::text
+ AND ($3::boolean OR r.condo_id IS NOT DISTINCT FROM $4::integer)
+ AND d.resultado IS NOT NULL
+ORDER BY d.created_at, d.delivery_key
+`
+
+type LoadDeliveryResultsBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type LoadDeliveryResultsParams struct {
+	CompanyID   string
+	PhoneNumber string
+	AllCondos   bool
+	CondoID     pgtype.Int4
+}
+
+type LoadDeliveryResultsRow struct {
+	Protocol    string
+	DeliveryKey string
+	Resultado   string
+}
+
+func (q *Queries) LoadDeliveryResults(ctx context.Context, arg []LoadDeliveryResultsParams) *LoadDeliveryResultsBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.CompanyID,
+			a.PhoneNumber,
+			a.AllCondos,
+			a.CondoID,
+		}
+		batch.Queue(loadDeliveryResults, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &LoadDeliveryResultsBatchResults{br, len(arg), false}
+}
+
+func (b *LoadDeliveryResultsBatchResults) Query(f func(int, []LoadDeliveryResultsRow, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		var items []LoadDeliveryResultsRow
+		if b.closed {
+			if f != nil {
+				f(t, items, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		err := func() error {
+			rows, err := b.br.Query()
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var i LoadDeliveryResultsRow
+				if err := rows.Scan(&i.Protocol, &i.DeliveryKey, &i.Resultado); err != nil {
+					return err
+				}
+				items = append(items, i)
+			}
+			return rows.Err()
+		}()
+		if f != nil {
+			f(t, items, err)
+		}
+	}
+}
+
+func (b *LoadDeliveryResultsBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
 const loadMemory = `-- name: LoadMemory :batchmany
 SELECT c.name, c.updated_at, f.key, f.text, f.source, f.condo_id, f.occurred_at, f.confidence
 FROM contact_memories c
@@ -376,55 +455,127 @@ func (b *LoadSessionBatchResults) Close() error {
 	return b.br.Close()
 }
 
+const loadWalletRevision = `-- name: LoadWalletRevision :batchone
+SELECT COALESCE((SELECT revision FROM request_wallet_revisions WHERE company_id = $1::text AND phone_number = $2::text), 0)::bigint AS revision
+`
+
+type LoadWalletRevisionBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type LoadWalletRevisionParams struct {
+	CompanyID   string
+	PhoneNumber string
+}
+
+func (q *Queries) LoadWalletRevision(ctx context.Context, arg []LoadWalletRevisionParams) *LoadWalletRevisionBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.CompanyID,
+			a.PhoneNumber,
+		}
+		batch.Queue(loadWalletRevision, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &LoadWalletRevisionBatchResults{br, len(arg), false}
+}
+
+func (b *LoadWalletRevisionBatchResults) QueryRow(f func(int, int64, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		var revision int64
+		if b.closed {
+			if f != nil {
+				f(t, revision, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		row := b.br.QueryRow()
+		err := row.Scan(&revision)
+		if f != nil {
+			f(t, revision, err)
+		}
+	}
+}
+
+func (b *LoadWalletRevisionBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
 const saveRequests = `-- name: SaveRequests :batchone
-WITH incoming (protocol, condo_id, use_case_id, source_session_id, status, data, created_at, updated_at) AS (
+WITH revision AS (
+ INSERT INTO request_wallet_revisions AS current (company_id, phone_number, revision)
+ SELECT $1::text, $2::text, 1
+ WHERE $3::bigint IS NULL OR $3::bigint = 0
+    OR EXISTS (SELECT 1 FROM request_wallet_revisions WHERE company_id = $1::text AND phone_number = $2::text)
+ ON CONFLICT (company_id, phone_number) DO UPDATE SET revision=current.revision+1
+ WHERE $3::bigint IS NULL OR current.revision=$3::bigint
+ RETURNING revision
+), protected AS (
+ SELECT 1 FROM requests
+ WHERE company_id = $1::text AND phone_number = $2::text
+ AND $3::bigint IS NULL
+ AND data->'state'->'fluxo_declarativo' IS NOT NULL
+ LIMIT 1
+), incoming (protocol, condo_id, use_case_id, source_session_id, status, data, created_at, updated_at) AS (
  SELECT r->>'protocol', (r->>'condo_id')::integer, r->>'use_case_id', r->>'source_session_id', r->>'status', r->'data', (r->>'created_at')::timestamptz, (r->>'updated_at')::timestamptz
- FROM jsonb_array_elements($1::jsonb) r
+ FROM jsonb_array_elements($4::jsonb) r
 ), conflicts AS (
  SELECT r.protocol FROM requests r JOIN incoming i USING (protocol)
- WHERE r.company_id <> $2::text OR r.phone_number <> $3::text
+ WHERE r.company_id <> $1::text OR r.phone_number <> $2::text
  OR r.condo_id IS DISTINCT FROM i.condo_id
 ), unresolved AS (
  SELECT i.protocol FROM incoming i
- LEFT JOIN company_use_cases c ON c.company_id = $2::text AND c.use_case_id = i.use_case_id
+ LEFT JOIN company_use_cases c ON c.company_id = $1::text AND c.use_case_id = i.use_case_id
  WHERE c.id IS NULL
  OR i.source_session_id IS NOT NULL AND NOT EXISTS (
- SELECT 1 FROM sessions s WHERE s.id=i.source_session_id AND s.company_id= $2::text
- AND s.phone_number= $3::text AND s.condo_id IS NOT DISTINCT FROM i.condo_id)
+ SELECT 1 FROM sessions s WHERE s.id=i.source_session_id AND s.company_id= $1::text
+ AND s.phone_number= $2::text AND s.condo_id IS NOT DISTINCT FROM i.condo_id)
 ), removed_events AS (
  DELETE FROM request_events e USING requests r
  WHERE e.company_id = r.company_id AND e.protocol = r.protocol
- AND r.company_id = $2::text AND r.phone_number = $3::text
- AND r.condo_id IS NOT DISTINCT FROM $4::integer
+ AND r.company_id = $1::text AND r.phone_number = $2::text
+ AND r.condo_id IS NOT DISTINCT FROM $5::integer
  AND NOT EXISTS (SELECT 1 FROM incoming i WHERE i.protocol = r.protocol)
  AND NOT EXISTS (SELECT 1 FROM conflicts) AND NOT EXISTS (SELECT 1 FROM unresolved)
+ AND EXISTS (SELECT 1 FROM revision) AND NOT EXISTS (SELECT 1 FROM protected)
+ AND ($3::bigint IS NOT NULL OR r.data->'state'->'fluxo_declarativo' IS NULL)
  RETURNING e.id
 ), removed AS (
  DELETE FROM requests r
- WHERE r.company_id = $2::text AND r.phone_number = $3::text
- AND r.condo_id IS NOT DISTINCT FROM $4::integer
+ WHERE r.company_id = $1::text AND r.phone_number = $2::text
+ AND r.condo_id IS NOT DISTINCT FROM $5::integer
  AND NOT EXISTS (SELECT 1 FROM incoming i WHERE i.protocol = r.protocol)
  AND NOT EXISTS (SELECT 1 FROM conflicts) AND NOT EXISTS (SELECT 1 FROM unresolved)
+ AND EXISTS (SELECT 1 FROM revision) AND NOT EXISTS (SELECT 1 FROM protected)
+ AND ($3::bigint IS NOT NULL OR r.data->'state'->'fluxo_declarativo' IS NULL)
  AND (SELECT count(*) FROM removed_events) >= 0
 ), saved AS (
  INSERT INTO requests AS current (protocol, company_id, phone_number, condo_id, company_use_case_id, source_session_id, status, data, created_at, updated_at)
- SELECT i.protocol, $2::text, $3::text, i.condo_id, c.id, i.source_session_id, i.status,
+ SELECT i.protocol, $1::text, $2::text, i.condo_id, c.id, i.source_session_id, i.status,
  i.data || jsonb_build_object('company_use_case_id', c.id), i.created_at, i.updated_at
- FROM incoming i JOIN company_use_cases c ON c.company_id = $2::text AND c.use_case_id = i.use_case_id
+ FROM incoming i JOIN company_use_cases c ON c.company_id = $1::text AND c.use_case_id = i.use_case_id
  WHERE NOT EXISTS (SELECT 1 FROM conflicts) AND NOT EXISTS (SELECT 1 FROM unresolved)
+ AND EXISTS (SELECT 1 FROM revision) AND NOT EXISTS (SELECT 1 FROM protected)
  ON CONFLICT (protocol) DO UPDATE SET status = EXCLUDED.status, data = EXCLUDED.data,
  source_session_id = EXCLUDED.source_session_id, updated_at = EXCLUDED.updated_at
  WHERE current.company_id = EXCLUDED.company_id AND current.phone_number = EXCLUDED.phone_number
  AND current.condo_id IS NOT DISTINCT FROM EXCLUDED.condo_id AND current.company_use_case_id = EXCLUDED.company_use_case_id
+ AND ($3::bigint IS NOT NULL OR current.data->'state'->'fluxo_declarativo' IS NULL)
  RETURNING current.protocol
 ), events AS (
  INSERT INTO request_events (company_id, protocol, sequence, type, text, actor, occurred_at)
- SELECT $2::text, e->>'protocol', (e->>'sequence')::integer, e->>'type', e->>'text', e->>'actor', (e->>'occurred_at')::timestamptz
- FROM jsonb_array_elements($5::jsonb) e
+ SELECT $1::text, e->>'protocol', (e->>'sequence')::integer, e->>'type', e->>'text', e->>'actor', (e->>'occurred_at')::timestamptz
+ FROM jsonb_array_elements($6::jsonb) e
  JOIN saved s ON s.protocol = e->>'protocol'
  ON CONFLICT (company_id, protocol, sequence) DO NOTHING
 )
-SELECT ARRAY(SELECT protocol FROM conflicts)::text[] AS conflicts,
+SELECT CASE WHEN EXISTS (SELECT 1 FROM protected) THEN -1 ELSE COALESCE((SELECT revision FROM revision), -1) END::bigint AS revision,
+ ARRAY(SELECT protocol FROM conflicts)::text[] AS conflicts,
  ARRAY(SELECT protocol FROM unresolved)::text[] AS unresolved,
  ARRAY(SELECT protocol FROM incoming i WHERE NOT EXISTS (SELECT 1 FROM saved s WHERE s.protocol = i.protocol))::text[] AS missing
 `
@@ -436,14 +587,16 @@ type SaveRequestsBatchResults struct {
 }
 
 type SaveRequestsParams struct {
-	Requests      []byte
-	CompanyID     string
-	PhoneNumber   string
-	TargetCondoID pgtype.Int4
-	Events        []byte
+	CompanyID        string
+	PhoneNumber      string
+	ExpectedRevision pgtype.Int8
+	Requests         []byte
+	TargetCondoID    pgtype.Int4
+	Events           []byte
 }
 
 type SaveRequestsRow struct {
+	Revision   int64
 	Conflicts  []string
 	Unresolved []string
 	Missing    []string
@@ -453,9 +606,10 @@ func (q *Queries) SaveRequests(ctx context.Context, arg []SaveRequestsParams) *S
 	batch := &pgx.Batch{}
 	for _, a := range arg {
 		vals := []interface{}{
-			a.Requests,
 			a.CompanyID,
 			a.PhoneNumber,
+			a.ExpectedRevision,
+			a.Requests,
 			a.TargetCondoID,
 			a.Events,
 		}
@@ -476,7 +630,12 @@ func (b *SaveRequestsBatchResults) QueryRow(f func(int, SaveRequestsRow, error))
 			continue
 		}
 		row := b.br.QueryRow()
-		err := row.Scan(&i.Conflicts, &i.Unresolved, &i.Missing)
+		err := row.Scan(
+			&i.Revision,
+			&i.Conflicts,
+			&i.Unresolved,
+			&i.Missing,
+		)
 		if f != nil {
 			f(t, i, err)
 		}

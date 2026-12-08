@@ -3,6 +3,7 @@ package atendimento
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -109,7 +110,9 @@ func TestATENDESenderRecusaRedirectETempoERegistraFalhaParcial(t *testing.T) {
 		defer server.Close()
 		texto := strings.Repeat("x", 8500)
 		err := (&ATENDESender{BaseURL: server.URL, APIKey: "key"}).Enviar(context.Background(), entrada.Destino{Telefone: "1"}, texto)
-		if err == nil || !strings.Contains(err.Error(), "parte 2 de 3") || chamadas != 2 {
+		var parcial *entrada.EntregaParcial
+		var incerta *entrada.EntregaIncerta
+		if !errors.As(err, &parcial) || !errors.As(err, &incerta) || len(parcial.Partes) != 1 || parcial.Partes[0] != strings.Repeat("x", 4000) || chamadas != 2 {
 			t.Fatalf("falha parcial/repetição incorreta: err=%v chamadas=%d", err, chamadas)
 		}
 	})

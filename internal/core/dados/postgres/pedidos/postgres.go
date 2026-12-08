@@ -34,8 +34,16 @@ func (p *Postgres) Ler(ctx context.Context, c escopo.Contato) (Carteira, error) 
 	var cart Carteira
 	lote := banco.NovoLote()
 	p.LerNoLote(ctx, lote, c, func(lida Carteira) { cart = lida })
-	if err := lote.Enviar(ctx, p.b.Pool); err != nil {
+	tx, err := p.b.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return Carteira{}, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := lote.Executar(ctx, tx); err != nil {
 		return Carteira{}, fmt.Errorf("ler pedidos de %s: %w", c.Mascarado(), err)
+	}
+	if err := banco.Confirmar(ctx, tx); err != nil {
+		return Carteira{}, err
 	}
 	return cart, nil
 }
@@ -46,6 +54,7 @@ func (p *Postgres) LerNoLote(ctx context.Context, lote *banco.Lote, c escopo.Con
 		return
 	}
 	c = c.Canonico()
+	var cart Carteira
 	lote.Por(func(q *sqlc.Queries) func() error {
 		res := q.LoadRequests(ctx, []sqlc.LoadRequestsParams{{CompanyID: c.CompanyID, PhoneNumber: c.Telefone, AllCondos: c.CondoID == nil, CondoID: inteiro(c.CondoID)}})
 		return func() error {
@@ -55,14 +64,48 @@ func (p *Postgres) LerNoLote(ctx context.Context, lote *banco.Lote, c escopo.Con
 					errLer = err
 					return
 				}
-				cart, err := carteiraDasLinhas(c, linhas)
+				cartLida, err := carteiraDasLinhas(c, linhas)
 				if err != nil {
 					errLer = err
 					return
 				}
-				guardar(cart)
+				cart = cartLida
 			})
 			return errLer
+		}
+	})
+	lote.Por(func(q *sqlc.Queries) func() error {
+		res := q.LoadWalletRevision(ctx, []sqlc.LoadWalletRevisionParams{{CompanyID: c.CompanyID, PhoneNumber: c.Telefone}})
+		return func() error {
+			var erro error
+			res.QueryRow(func(_ int, rev int64, err error) {
+				if err != nil {
+					erro = err
+					return
+				}
+				cart.Revisao = &rev
+			})
+			return erro
+		}
+	})
+	lote.Por(func(q *sqlc.Queries) func() error {
+		res := q.LoadDeliveryResults(ctx, []sqlc.LoadDeliveryResultsParams{{CompanyID: c.CompanyID, PhoneNumber: c.Telefone, AllCondos: c.CondoID == nil, CondoID: inteiro(c.CondoID)}})
+		return func() error {
+			var erro error
+			res.Query(func(_ int, linhas []sqlc.LoadDeliveryResultsRow, err error) {
+				if err != nil {
+					erro = err
+					return
+				}
+				for _, linha := range linhas {
+					p := cart.Por(linha.Protocol)
+					if p != nil && p.Fluxo != nil {
+						_ = registrarEntrega(p, linha.DeliveryKey, linha.Resultado)
+					}
+				}
+				guardar(cart)
+			})
+			return erro
 		}
 	})
 }
@@ -123,19 +166,22 @@ func (p *Postgres) GravarAutorizado(ctx context.Context, c escopo.Contato, cart 
 	c = c.Canonico()
 	ctx, cancel := context.WithTimeout(ctx, timeoutConsulta)
 	defer cancel()
-	pedidos, err := p.gravarRedesenhando(ctx, c, copiasDoContato(c, cart.Pedidos), autorizar)
+	pedidos, err := p.gravarRedesenhando(ctx, c, copiasDoContato(c, cart.Pedidos), cart.Revisao, autorizar)
 	if err != nil {
 		return fmt.Errorf("gravar pedidos de %s: %w", c.Mascarado(), err)
 	}
 	adotarProtocolos(cart.Pedidos, pedidos)
+	if cart.Revisao != nil {
+		*cart.Revisao++
+	}
 	return nil
 }
 
-func (p *Postgres) gravarRedesenhando(ctx context.Context, c escopo.Contato, pedidos []Pedido, autorizar func(context.Context, pgx.Tx) error) ([]Pedido, error) {
+func (p *Postgres) gravarRedesenhando(ctx context.Context, c escopo.Contato, pedidos []Pedido, revisao *int64, autorizar func(context.Context, pgx.Tx) error) ([]Pedido, error) {
 	for tentativa := 0; ; tentativa++ {
 		var alheios []string
 		lote := banco.NovoLote()
-		err := p.enfileirarGravacao(ctx, lote, c, pedidos, func(a []string) error {
+		err := p.enfileirarGravacao(ctx, lote, c, pedidos, revisao, func(a []string) error {
 			alheios = a
 			if len(a) > 0 {
 				return ErrProtocoloEmUso
@@ -194,7 +240,7 @@ func (p *Postgres) GravarNoLote(ctx context.Context, lote *banco.Lote, c escopo.
 		return err
 	}
 	c = c.Canonico()
-	return p.enfileirarGravacao(ctx, lote, c, copiasDoContato(c, cart.Pedidos), func(alheios []string) error {
+	return p.enfileirarGravacao(ctx, lote, c, copiasDoContato(c, cart.Pedidos), cart.Revisao, func(alheios []string) error {
 		if len(alheios) > 0 {
 			return ErrProtocoloEmUso
 		}
@@ -202,10 +248,13 @@ func (p *Postgres) GravarNoLote(ctx context.Context, lote *banco.Lote, c escopo.
 	})
 }
 
-func (p *Postgres) enfileirarGravacao(ctx context.Context, lote *banco.Lote, c escopo.Contato, pedidos []Pedido, aoGravar func([]string) error) error {
+func (p *Postgres) enfileirarGravacao(ctx context.Context, lote *banco.Lote, c escopo.Contato, pedidos []Pedido, revisao *int64, aoGravar func([]string) error) error {
 	params, err := paramsDeGravacao(c, pedidos)
 	if err != nil {
 		return err
+	}
+	if revisao != nil {
+		params.ExpectedRevision = pgtype.Int8{Int64: *revisao, Valid: true}
 	}
 	lote.Por(func(q *sqlc.Queries) func() error {
 		res := q.SaveRequests(ctx, []sqlc.SaveRequestsParams{params})
@@ -214,6 +263,10 @@ func (p *Postgres) enfileirarGravacao(ctx context.Context, lote *banco.Lote, c e
 			res.QueryRow(func(_ int, r sqlc.SaveRequestsRow, err error) {
 				if err != nil {
 					errGravar = err
+					return
+				}
+				if r.Revision < 0 {
+					errGravar = ErrRevisaoConflitante
 					return
 				}
 				if len(r.Unresolved) > 0 {

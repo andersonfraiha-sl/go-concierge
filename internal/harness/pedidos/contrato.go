@@ -39,26 +39,31 @@ type Slot struct {
 
 // Passo é um passo do caso.yaml já interpretado.
 type Passo struct {
-	Tipo    string         // recurso | escolher | coletar | confirmar | formulario | redigir
-	Recurso string         // recurso
-	SaveAs  string         // recurso
-	With    map[string]any // recurso: parâmetros com templates
-	Slot    string         // escolher
-	Coleta  []string       // coletar
-	Texto   string         // confirmar: template
-	De      string
-	Rotulo  string
-	Valor   string
-	SkipIf  string
+	ID         string
+	OnError    string
+	Declaracao map[string]any
+	Tipo       string         // recurso | escolher | coletar | confirmar | formulario | redigir
+	Recurso    string         // recurso
+	SaveAs     string         // recurso
+	With       map[string]any // recurso: parâmetros com templates
+	Slot       string         // escolher
+	Coleta     []string       // coletar
+	Texto      string         // confirmar: template
+	De         string
+	Rotulo     string
+	Valor      string
+	SkipIf     string
 }
 
 // Contrato é o caso.yaml como máquina de passos: o que o pedido precisa e em que ordem.
 type Contrato struct {
-	Caso   *okf.Caso
-	Passos []Passo
-	Slots  map[string]*Slot
-	Ordem  []string // slots na ordem em que o fluxo os pede
-	Output string
+	Caso        *okf.Caso
+	Passos      []Passo
+	Slots       map[string]*Slot
+	Ordem       []string // slots na ordem em que o fluxo os pede
+	Output      string
+	Declarativo bool
+	VersaoFluxo string
 }
 
 // ContratoDe interpreta o caso.yaml. Um caso com passo `form` é marcado (o motor não
@@ -72,8 +77,21 @@ func ContratoDe(c *okf.Caso) (*Contrato, error) {
 	for _, p := range c.Params {
 		params[p.Name] = p
 	}
+	declarativo, versao, err := validarFluxoDeclarativo(c)
+	if err != nil {
+		return nil, err
+	}
+	ct.Declarativo, ct.VersaoFluxo = declarativo, versao
 	for _, s := range c.Steps {
+		inicio := len(ct.Passos)
 		switch {
+		case s["switch"] != nil || s["effect"] != nil || s["wait"] != nil || s["finish"] != nil || s["handoff"] != nil:
+			for _, tipo := range []string{"switch", "effect", "wait", "finish", "handoff"} {
+				if s[tipo] != nil {
+					ct.Passos = append(ct.Passos, Passo{Tipo: tipo})
+					break
+				}
+			}
 		case s["resource"] != nil:
 			p := Passo{Tipo: "recurso", Recurso: fmt.Sprint(s["resource"])}
 			if sa, ok := s["save_as"].(string); ok {
@@ -149,6 +167,11 @@ func ContratoDe(c *okf.Caso) (*Contrato, error) {
 			ct.Passos = append(ct.Passos, Passo{Tipo: "formulario"})
 		case s["compose"] != nil:
 			ct.Passos = append(ct.Passos, Passo{Tipo: "redigir", Texto: str(s["compose"])})
+		}
+		if len(ct.Passos) > inicio {
+			ct.Passos[len(ct.Passos)-1].ID = str(s["id"])
+			ct.Passos[len(ct.Passos)-1].OnError = str(s["on_error"])
+			ct.Passos[len(ct.Passos)-1].Declaracao = s
 		}
 	}
 	// params declarados que nenhum collect cita ainda entram como opcionais extraíveis
@@ -271,6 +294,12 @@ func (s *Slot) Validar(v any, opcoes []Opcao) (valor any, rotulo string, motivo 
 			return nil, "", "data inválida (use dd/mm ou dd/mm/aaaa)"
 		}
 		return t.Format("2006-01-02"), dataPorExtenso(t), ""
+	case "month":
+		mes, ok := mesDaMensagem(texto, Agora())
+		if !ok {
+			return nil, "", "mês inválido ou ambíguo (informe AAAA-MM)"
+		}
+		return mes, mes, ""
 	case "number":
 		n, err := strconv.ParseFloat(strings.ReplaceAll(texto, ",", "."), 64)
 		if err != nil {

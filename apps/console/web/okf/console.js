@@ -146,6 +146,7 @@
       chat.innerHTML = '<div class="day">hoje</div>';
       chat.dataset.protocolo = s.protocolo;
       estado.desenhados = 0;
+	  estado.midiasDesenhadas = new Set();
       estado.enviadaLocal = false;
     }
     for (const t of s.turnos.slice(estado.desenhados)) {
@@ -167,6 +168,26 @@
     const chaveRota = ultimo ? ultimo.quando + ultimo.texto : '';
     if (ultimo && estado.chaveRota !== chaveRota) { estado.chaveRota = chaveRota; desenharRota(ultimo); }
     const recebidas = estado.recebidas || [];
+	for (const m of recebidas) {
+	  if (!m.conteudo || estado.midiasDesenhadas?.has(m.id)) continue;
+	  const c = m.conteudo;
+	  let url;
+	  try { url = new URL(c.url); } catch { continue; }
+	  if (!['http:', 'https:'].includes(url.protocol)) continue;
+	  const d = document.createElement('div');
+	  d.className = 'bubble bot';
+	  if (c.tipo === 'imagem' && url.pathname.startsWith('/midia/qr/')) {
+	    const img = document.createElement('img');
+	    img.src = url.pathname; img.alt = c.legenda || 'Código QR'; img.style.maxWidth = '100%';
+	    d.appendChild(img);
+	  } else if (c.tipo === 'documento') {
+	    const a = document.createElement('a'); a.href = url.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = c.nome_arquivo || 'Abrir documento'; d.appendChild(a);
+	  } else continue;
+	  if (c.legenda) { const legenda = document.createElement('div'); legenda.textContent = c.legenda; d.appendChild(legenda); }
+	  const t = document.createElement('time'); t.textContent = hora(m.receivedAt); d.appendChild(t);
+	  chat.appendChild(d);
+	  estado.midiasDesenhadas ||= new Set(); estado.midiasDesenhadas.add(m.id);
+	}
     const porTexto = new Map(recebidas.map((m) => [m.message, m]));
     $$('#chat .bubble.bot').forEach((b) => {
       const m = porTexto.get(b.dataset.texto);

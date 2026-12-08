@@ -27,6 +27,7 @@ import (
 	"go-concierge/internal/harness/ganchos"
 	"go-concierge/internal/harness/ganchos/auditoria"
 	"go-concierge/internal/harness/ganchos/fixos"
+	"go-concierge/internal/harness/ganchos/pii"
 	regrasruntime "go-concierge/internal/harness/ganchos/regras"
 	gruvi "go-concierge/internal/harness/identificacao"
 	"go-concierge/internal/harness/memoria"
@@ -39,6 +40,10 @@ import (
 // Sender entrega a resposta do concierge ao protocolo do ATENDE.
 type Sender interface {
 	Enviar(ctx context.Context, destino entrada.Destino, texto string) error
+}
+
+type senderConteudo interface {
+	EnviarConteudo(context.Context, entrada.Destino, string, entrada.ConteudoSaida) error
 }
 
 type chaveControleEntrega = entrada.ChaveControleEntrega
@@ -122,6 +127,31 @@ func (o *Outbox) Enviar(ctx context.Context, destino entrada.Destino, texto stri
 		return fmt.Errorf("atende: envio falhou: %w", erro)
 	}
 	return nil
+}
+
+func (o *Outbox) EnviarConteudo(ctx context.Context, destino entrada.Destino, chave string, conteudo entrada.ConteudoSaida) error {
+	if !autorizarEntrega(ctx) {
+		return errEntregaSuprimida
+	}
+	sender := o.Real
+	if destino.Conector == "atende-emulado" && o.Emulado != nil {
+		sender = o.Emulado
+	} else if destino.Conector == "atende" && o.ATENDE != nil {
+		sender = o.ATENDE
+	}
+	media, ok := sender.(senderConteudo)
+	if !ok {
+		return errors.New("envio de conteúdo não configurado para este canal")
+	}
+	err := media.EnviarConteudo(ctx, destino, chave, conteudo)
+	item := Saida{SessaoID: destino.SessaoID, Protocolo: destino.Protocolo, Tipo: conteudo.Tipo, Quando: time.Now(), Enviada: err == nil}
+	if err != nil {
+		item.Erro = "falha ao enviar conteúdo"
+	}
+	o.mu.Lock()
+	o.itens = append(o.itens, item)
+	o.mu.Unlock()
+	return err
 }
 
 // Itens devolve as saídas de um protocolo ("" = todas).
@@ -327,6 +357,12 @@ func (s *Servico) gravarDepoisDaResposta(ctx context.Context, sess *Sessao, linh
 		s.pedidoMu.Unlock()
 		return nil
 	}
+	if errors.Is(errLote, pedidos.ErrRevisaoConflitante) {
+		s.pedidoMu.Lock()
+		delete(s.pedidosPendentes, contato.Chave())
+		s.pedidoMu.Unlock()
+		return errors.Join(errLote, s.persistirComAuditoriaBloqueado(ctx, sess, linhas))
+	}
 	if errors.Is(errLote, ErrGravacaoIncerta) {
 		s.bloquearCarteira(contato, errLote, cart)
 		return errLote
@@ -457,6 +493,25 @@ func (s *Servico) bloquearPedidos(c escopo.Contato) func() {
 	return s.lockPorChave(&s.pedidoMu, &s.pedidoLocks, c.ChavePessoa())
 }
 
+func (s *Servico) tentarBloquearPedidos(c escopo.Contato) (func(), bool) {
+	s.pedidoMu.Lock()
+	if s.pedidoLocks == nil {
+		s.pedidoLocks = map[string]*sync.Mutex{}
+	}
+	chave := c.ChavePessoa()
+	lock := s.pedidoLocks[chave]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		s.pedidoLocks[chave] = lock
+	}
+	ok := lock.TryLock()
+	s.pedidoMu.Unlock()
+	if !ok {
+		return nil, false
+	}
+	return lock.Unlock, true
+}
+
 func (s *Servico) carregarCarteira(ctx context.Context, c escopo.Contato) (pedidos.Carteira, error) {
 	if err := s.bloqueioCarteira(c); err != nil {
 		return pedidos.Carteira{}, err
@@ -467,7 +522,7 @@ func (s *Servico) carregarCarteira(ctx context.Context, c escopo.Contato) (pedid
 	s.pedidoMu.Unlock()
 	if existe {
 		if err := s.Pedidos.Gravar(ctx, c, pendente); err != nil {
-			if errors.Is(err, ErrGravacaoRecusada) {
+			if errors.Is(err, ErrGravacaoRecusada) || errors.Is(err, pedidos.ErrRevisaoConflitante) {
 				s.pedidoMu.Lock()
 				delete(s.pedidosPendentes, chave)
 				s.pedidoMu.Unlock()
@@ -540,7 +595,7 @@ func (s *Servico) salvarCarteira(ctx context.Context, c escopo.Contato, cart ped
 	}
 	chave := c.Chave()
 	if err := s.Pedidos.Gravar(ctx, c, cart); err != nil {
-		if errors.Is(err, ErrGravacaoRecusada) {
+		if errors.Is(err, ErrGravacaoRecusada) || errors.Is(err, pedidos.ErrRevisaoConflitante) {
 			s.pedidoMu.Lock()
 			delete(s.pedidosPendentes, chave)
 			s.pedidoMu.Unlock()
@@ -676,6 +731,23 @@ func (s *Servico) PrepararMensagem(ctx context.Context, msg entrada.Mensagem) (e
 	if err != nil {
 		return msg, nil, fmt.Errorf("abrir sessão do protocolo %s: %w", msg.ConversaID, err)
 	}
+	sess.intervencaoMu.Lock()
+	defer sess.intervencaoMu.Unlock()
+	sess.mu.Lock()
+	humano, encerrada, processando := sess.AtendimentoHumano, sess.Encerrada, sess.Processando
+	sess.mu.Unlock()
+	if humano || encerrada {
+		concluido, err := s.interromperPedidosDaSessao(ctx, sess, encerrada)
+		if err != nil {
+			return msg, nil, err
+		}
+		if !concluido || processando {
+			sess.mu.Lock()
+			msg.Revisao = sess.revisaoEstado
+			sess.mu.Unlock()
+			return msg, sess, nil
+		}
+	}
 	sess.persistMu.Lock()
 	defer sess.persistMu.Unlock()
 	if sess.persistErr != nil {
@@ -723,8 +795,13 @@ func (s *Servico) Processar(ctx context.Context, msg entrada.Mensagem) (*Sessao,
 	ctx, coletor := s.coletarAuditoria(ctx)
 	controle := &controleExtracao{feito: make(chan struct{})}
 	ctx = context.WithValue(ctx, chaveExtracaoTurno{}, controle)
-	return s.processar(ctx, msg, func(sess *Sessao) error {
-		err := s.gravarDepoisDaResposta(context.WithoutCancel(ctx), sess, coletor.Fechar())
+	return s.processar(ctx, msg, func(sess *Sessao, somenteSessao bool) error {
+		var err error
+		if somenteSessao {
+			err = s.persistirComAuditoria(context.WithoutCancel(ctx), sess, coletor.Fechar())
+		} else {
+			err = s.gravarDepoisDaResposta(context.WithoutCancel(ctx), sess, coletor.Fechar())
+		}
 		controle.err = err
 		close(controle.feito)
 		return err
@@ -747,7 +824,7 @@ func (s *Servico) coletarAuditoria(ctx context.Context) (context.Context, *audit
 	return auditoria.ComColetor(ctx)
 }
 
-func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar func(*Sessao) error) (sess *Sessao, err error) {
+func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar func(*Sessao, bool) error) (sess *Sessao, err error) {
 	if !s.PermiteTelefone(msg.Contato.Phone) {
 		return nil, fmt.Errorf("telefone diferente do morador configurado para o token B2C")
 	}
@@ -759,6 +836,20 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 	if err != nil {
 		return nil, err
 	}
+	sess.intervencaoMu.Lock()
+	sess.mu.Lock()
+	humano, encerrada := sess.AtendimentoHumano, sess.Encerrada
+	registrada := sess.jaRegistrado(msg.ID, "morador")
+	sess.mu.Unlock()
+	if humano || encerrada {
+		if humano && !encerrada && !registrada {
+			err = s.guardarFalaSemTurno(sess, msg)
+		}
+		err = errors.Join(err, finalizar(sess, true))
+		sess.intervencaoMu.Unlock()
+		return sess, err
+	}
+	sess.intervencaoMu.Unlock()
 	sess.workMu.Lock()
 	defer sess.workMu.Unlock()
 	if err := sess.verificarPersistencia(); err != nil {
@@ -774,7 +865,18 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 			return sess, err
 		}
 	}
-	defer func() { err = errors.Join(err, finalizar(sess)) }()
+	defer func() {
+		err = errors.Join(err, finalizar(sess, false))
+		sess.intervencaoMu.Lock()
+		sess.mu.Lock()
+		humano, encerrada := sess.AtendimentoHumano, sess.Encerrada
+		sess.mu.Unlock()
+		if humano || encerrada {
+			_, reconciliarErr := s.interromperPedidosDaSessao(context.WithoutCancel(ctx), sess, encerrada)
+			err = errors.Join(err, reconciliarErr)
+		}
+		sess.intervencaoMu.Unlock()
+	}()
 	ctx = comAuditoria(ctx, sess, "")
 	sess.mu.Lock()
 	// o canal reenvia o webhook (timeout na confirmação, retry de rede); o mesmo evento não
@@ -973,7 +1075,7 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 				return sess, err
 			}
 		}
-		res, pedidosTurno, err = s.turnoComPedidos(ctx, sess, ag, texto, historico, turnoGanchos.Cofre())
+		res, pedidosTurno, err = s.turnoComPedidos(ctx, sess, ag, texto, historico, turnoGanchos, msg.Revisao)
 	} else if plano != nil && plano.Pendente != "" {
 		// um item do plano perguntou algo ao morador: a resposta vai direto a ele
 		res, err = harness.Continuar(ctx, ag, plano, texto, historico)
@@ -1002,6 +1104,7 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 	}
 	transferivel := s.transferidorDisponivel(sess.Destino)
 	bloqueioAvisoTransbordo := ""
+	avisoTransbordo := ""
 	if res.Transbordo != "" && sess.Destino.Conector == "atende" {
 		if s.Sender == nil {
 			bloqueioAvisoTransbordo = "aviso de transbordo não enviado: sender não configurado"
@@ -1023,6 +1126,12 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 			res.Resposta = anotarAvisoTransbordo(res.Resposta, aviso)
 			res.Mensagens = substituirUltimaResposta(res.Mensagens, res.Resposta)
 		}
+		if bloqueioAvisoTransbordo == "" {
+			avisoTransbordo = "Não consegui solicitar um atendente por este canal agora. Posso continuar ajudando por aqui."
+			if transferivel {
+				avisoTransbordo = "Vou solicitar que uma pessoa da administração assuma este protocolo. Ainda não tenho confirmação de que ela assumiu a conversa."
+			}
+		}
 	}
 	if bloqueioAvisoTransbordo != "" {
 		sess.historicoAtualizar(baseHistorico, res.Mensagens)
@@ -1031,6 +1140,7 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 		return sess, nil
 	}
 	var erroEntrega error
+	respostaIntegral := pii.Devolver(res.Resposta, turnoGanchos.Cofre().Ler())
 	entregue := res.Resposta
 	if s.Sender != nil && res.Resposta != "" {
 		saida := s.antesDeResponder(ctx, sess, turnoGanchos, res.Resposta)
@@ -1129,6 +1239,10 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 		}
 		return sess, erroEntrega
 	}
+	if res.Transbordo != "" && (sess.Destino.Conector == "atende" || sess.Destino.Conector == "atende-emulado") && (s.Sender == nil || entregue != respostaIntegral || avisoTransbordo != "" && !strings.Contains(entregue, avisoTransbordo)) {
+		s.registrarAvisoTransbordoFalho(sess, res.Transbordo, errors.New("aviso de transbordo suprimido ou alterado"))
+		return sess, nil
+	}
 	if s.Pedidos != nil {
 		ctxSalvar, cancelar := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		err := s.marcarConfirmacoesEntregues(ctxSalvar, contato, pedidosTurno, entregue)
@@ -1171,6 +1285,10 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 	}
 	if res.Transbordo != "" {
 		if sess.Destino.Conector == "atende-emulado" {
+			if !s.iniciarTransbordo(sess, msg.Revisao, res.Transbordo) {
+				sess.registrar(Turno{Quem: "sistema", Texto: "Transbordo não solicitado porque o protocolo mudou para atendimento humano ou foi encerrado durante o aviso."})
+				return sess, nil
+			}
 			if s.Transferidor == nil {
 				s.marcarTransbordo(sess, res.Transbordo, "concierge", "")
 			} else if err := s.Transferidor.Transferir(ctx, sess.Destino, res.Transbordo); err != nil {
@@ -1182,7 +1300,7 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 			transferido := sess.Transbordo != nil && sess.Transbordo.Estado == "transferido"
 			sess.mu.Unlock()
 			if transferido {
-				s.marcarPedidosTransbordados(sess, pedidosTurno)
+				s.marcarPedidosTransbordados(ctx, sess, pedidosTurno)
 			}
 		} else if sess.Destino.Conector == "atende" {
 			if !transferivel {
@@ -1212,16 +1330,7 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 			if ob, ok := s.Sender.(*Outbox); ok {
 				ob.RegistrarTransbordo(sess.Destino, res.Transbordo, true, "")
 			}
-			ctxSalvar, cancelar := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			err = s.marcarPedidosAoAtendente(ctxSalvar, contato, pedidosTurno)
-			cancelar()
-			if err != nil {
-				sess.registrar(Turno{Quem: "erro", Texto: "transbordo confirmado, mas não foi possível atualizar os pedidos: " + err.Error()})
-				if s.Log != nil {
-					s.Log.Printf("atende: atualizar pedidos após transbordo do protocolo %s: %v", sess.Protocolo, err)
-				}
-				return sess, nil
-			}
+			s.marcarPedidosTransbordados(ctx, sess, pedidosTurno)
 		} else {
 			sess.registrar(Turno{Quem: "sistema", Texto: "Solicitação de atendimento humano não encaminhada pelo canal ATENDE."})
 		}
@@ -1233,7 +1342,7 @@ func (s *Servico) processar(ctx context.Context, msg entrada.Mensagem, finalizar
 // Devolve false quando a sessão não existe ou já foi encerrada.
 func (s *Servico) RegistrarHumano(ctx context.Context, msg entrada.Mensagem) (bool, error) {
 	var errMascara error
-	ok, err := s.mudarExistente(ctx, msg, func(_ context.Context, sess *Sessao) bool {
+	ok, err := s.mudarExistente(ctx, msg, false, func(_ context.Context, sess *Sessao) bool {
 		msg.Texto, errMascara = s.mascararForaDoTurno(sess, strings.TrimSpace(msg.Texto))
 		return errMascara == nil && sess.registrarHumano(msg)
 	})
@@ -1242,7 +1351,7 @@ func (s *Servico) RegistrarHumano(ctx context.Context, msg entrada.Mensagem) (bo
 
 // Encerrar: o canal fechou o protocolo. Devolve false quando a sessão não existe.
 func (s *Servico) Encerrar(ctx context.Context, msg entrada.Mensagem) (bool, error) {
-	return s.mudarExistente(ctx, msg, func(ctx context.Context, sess *Sessao) bool {
+	return s.mudarExistente(ctx, msg, true, func(ctx context.Context, sess *Sessao) bool {
 		if sess.encerrar(msg) {
 			s.encerramento(ctx, sess)
 		}
@@ -1265,7 +1374,7 @@ func (s *Servico) Sessao(ctx context.Context, id string) (*Sessao, bool, error) 
 }
 
 // mudarExistente aplica mudar à sessão do evento, se existir, e persiste o que mudou.
-func (s *Servico) mudarExistente(ctx context.Context, msg entrada.Mensagem, mudar func(context.Context, *Sessao) bool) (bool, error) {
+func (s *Servico) mudarExistente(ctx context.Context, msg entrada.Mensagem, encerramento bool, mudar func(context.Context, *Sessao) bool) (bool, error) {
 	ctx = identidade.ComoRuntime(ctx)
 	var err error
 	ctx, msg, err = s.autorizarMensagem(ctx, msg)
@@ -1279,12 +1388,15 @@ func (s *Servico) mudarExistente(ctx context.Context, msg entrada.Mensagem, muda
 	if !ok {
 		return false, nil
 	}
+	sess.intervencaoMu.Lock()
+	defer sess.intervencaoMu.Unlock()
 	sess.persistMu.Lock()
-	defer sess.persistMu.Unlock()
 	if sess.persistErr != nil {
+		sess.persistMu.Unlock()
 		return false, sess.persistErr
 	}
 	if err := s.bloqueioCarteira(sess.contato()); err != nil {
+		sess.persistMu.Unlock()
 		return false, err
 	}
 	if c, presente := canalDoContexto(ctx); presente {
@@ -1293,13 +1405,21 @@ func (s *Servico) mudarExistente(ctx context.Context, msg entrada.Mensagem, muda
 			phone = sess.Contato.Phone
 		}
 		if err := sess.fixarCanal(c, phone); err != nil {
+			sess.persistMu.Unlock()
 			return false, err
 		}
 	}
 	if !mudar(ctx, sess) {
+		sess.persistMu.Unlock()
 		return false, nil
 	}
-	return true, s.Sessoes.persistirBloqueado(ctx, sess)
+	err = s.Sessoes.persistirBloqueado(ctx, sess)
+	sess.persistMu.Unlock()
+	if err != nil {
+		return true, err
+	}
+	_, err = s.interromperPedidosDaSessao(ctx, sess, encerramento)
+	return true, err
 }
 
 // jaRegistrado: o evento já virou um turno de quem (o canal reenviou o webhook). Chame
@@ -1846,13 +1966,13 @@ func (s *Servico) registrarAvisoTransbordoFalho(sess *Sessao, motivo string, err
 	}
 }
 
-func (s *Servico) marcarPedidosTransbordados(sess *Sessao, turnos []PedidoTurno) {
-	ctx, cancelar := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *Servico) marcarPedidosTransbordados(ctx context.Context, sess *Sessao, turnos []PedidoTurno) {
+	ctx, cancelar := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelar()
-	if err := s.marcarPedidosAoAtendente(ctx, sess.contato(), turnos); err != nil {
+	if err := s.marcarPedidosAoAtendente(ctx, sess.contato(), sess.ID, turnos); err != nil {
 		sess.registrar(Turno{Quem: "erro", Texto: "transbordo confirmado, mas não foi possível atualizar os pedidos: " + err.Error()})
 		if s.Log != nil {
-			s.Log.Printf("atende: atualizar pedidos após transbordo emulado do protocolo %s: %v", sess.Protocolo, err)
+			s.Log.Printf("atende: atualizar pedidos após transbordo do protocolo %s: %v", sess.Protocolo, err)
 		}
 	}
 }
@@ -1993,8 +2113,9 @@ func (s *Servico) injetarParametrosMCP(cfg *harness.Config, sess *Sessao) {
 	company := "gruvi.bff.building-operation.get-company-by-document-controller-handle"
 	packages := "gruvi.bff.building-operation.fetch-unit-packages-controller-handle"
 	code := "gruvi.bff.building-operation.get-package-delivery-code-controller-handle"
+	boleto := "gruvi.bff.building-operation.get-unit-fee-by-unit-id-controller-handle"
 	visit := "gruvi.bff.building-operation.create-visit-controller-handle"
-	nomes := []string{company, packages, code, "gruvi.bff.building-operation.fetch-visit-reasons-controller-handle", visit,
+	nomes := []string{company, packages, code, boleto, "gruvi.bff.building-operation.fetch-visit-reasons-controller-handle", visit,
 		"gruvi.bff.mobile.fetch-fees-controller-handle-1", "gruvi.bff.mobile.get-fee-by-id-controller-handle-2",
 		"gruvi.bff.mobile.fetch-documents-controller-handle-1", "gruvi.bff.mobile.get-document-by-id-controller-handle-1",
 		"gruvi.bff.mobile.get-parameters-controller-handle-get-ticket-parameters-c4fee62606", "gruvi.bff.mobile.create-ticket-controller-handle"}
@@ -2006,7 +2127,7 @@ func (s *Servico) injetarParametrosMCP(cfg *harness.Config, sess *Sessao) {
 			cfg.Payloads[nome]["companyId"] = companyID
 		}
 	}
-	for _, nome := range []string{company, packages, code} {
+	for _, nome := range []string{company, packages, code, boleto} {
 		cfg.Payloads[nome]["filter_mobile_number"] = telefone
 	}
 	cfg.Payloads[visit]["resident"] = map[string]any{"mobile_number": telefone}

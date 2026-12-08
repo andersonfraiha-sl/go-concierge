@@ -36,6 +36,40 @@ func TestMigrarIdempotente(t *testing.T) {
 	}
 }
 
+func TestMigrarConcorrenteAPartirDaVersaoDois(t *testing.T) {
+	ctx := t.Context()
+	b := bancotest.Novo(t)
+	if _, err := provedorGoose(t, b).DownTo(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	outro, err := banco.Abrir(ctx, b.Pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = outro.Fechar() })
+	inicio := make(chan struct{})
+	resultados := make(chan error, 2)
+	for _, instancia := range []banco.Banco{b, outro} {
+		go func() {
+			<-inicio
+			resultados <- banco.Migrar(ctx, instancia)
+		}()
+	}
+	close(inicio)
+	for range 2 {
+		if err := <-resultados; err != nil {
+			t.Fatalf("migration concorrente: %v", err)
+		}
+	}
+	if versao := versaoDoBanco(t, b); versao != versaoMaxima(t, b) {
+		t.Fatalf("versão final = %d", versao)
+	}
+	var comandos, reservas, revisoes bool
+	if err := b.Pool.QueryRow(ctx, `SELECT to_regclass('public.comandos_saida') IS NOT NULL, to_regclass('public.request_delivery_reservations') IS NOT NULL, to_regclass('public.request_wallet_revisions') IS NOT NULL`).Scan(&comandos, &reservas, &revisoes); err != nil || !comandos || !reservas || !revisoes {
+		t.Fatalf("tabelas de entrega: comandos=%v reservas=%v revisoes=%v erro=%v", comandos, reservas, revisoes, err)
+	}
+}
+
 // TestMigracoesReversiveis desce todas as migrations (Down, na ordem inversa) e sobe de
 // novo (Up): cada Down precisa deixar o banco exatamente como o Up anterior o encontrou,
 // senão um rollback em produção quebraria o esquema.
@@ -78,8 +112,8 @@ func TestEsquemaEmDia(t *testing.T) {
 	if err := b.Pool.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name<>'goose_db_version'`).Scan(&total); err != nil {
 		t.Fatal(err)
 	}
-	if total != 24 {
-		t.Fatalf("tabelas = %d, esperado 24", total)
+	if total != 27 {
+		t.Fatalf("tabelas = %d, esperado 27", total)
 	}
 }
 

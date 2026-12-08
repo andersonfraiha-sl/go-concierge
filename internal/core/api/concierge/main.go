@@ -90,6 +90,7 @@ type servidor struct {
 		ListarMetadados(context.Context, string) ([]canais.Resumo, error)
 	}
 	outbox              *atende.Outbox
+	midias              *midias
 	gruvi               *gruvi.Client
 	gruviOK             bool
 	gruviBFF            string
@@ -261,6 +262,7 @@ func Executar() {
 	s.atendeTenant = os.Getenv("ATENDE_TENANT_ID")
 	s.atendeTelefoneCanal = os.Getenv("ATENDE_TENANT_TELEFONE")
 	s.outbox = &atende.Outbox{}
+	s.midias = novasMidias(os.Getenv("MIDIA_PUBLIC_BASE_URL"))
 	transferidores := atende.TransferidoresPorConector{Emulado: &atende.TransferidorEmulado{Outbox: s.outbox}}
 	s.replyEmulada = s.replyURL != ""
 	if s.replyEmulada {
@@ -292,7 +294,7 @@ func Executar() {
 	s.conteudoExecucao, s.catalogoExecucao = gravacaoTurno, servidorDados.Catalogo()
 	s.outbox.ATENDE = canaiscore.SenderPorCanal{Canais: canaisPG}
 	transferidores.ATENDE = canaiscore.TransferidorPorCanal{Canais: canaisPG}
-	servidorSaida, clienteSaida, err := iniciarSaidaHTTP(s.outbox, transferidores)
+	servidorSaida, clienteSaida, err := iniciarSaidaHTTP(s.outbox, transferidores, configSaida{midias: s.midias, pool: db.Pool})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -602,6 +604,9 @@ func mcpPath(raw string) string {
 func (s *servidor) rotas(mux *http.ServeMux) {
 	mux.HandleFunc(padraoHealthz, healthz)
 	mux.HandleFunc(padraoReadyz, s.readyz)
+	if s.midias != nil {
+		mux.HandleFunc("GET /midia/qr/{token}", s.midias.servir)
+	}
 
 	// leitura do catálogo: skills.ler em qualquer escopo
 	for padrao, h := range map[string]http.HandlerFunc{

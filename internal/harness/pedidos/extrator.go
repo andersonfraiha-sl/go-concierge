@@ -179,6 +179,17 @@ func (Regras) Extrair(_ context.Context, in Entrada) (Extracao, error) {
 			return out, nil
 		}
 		vals := map[string]any{}
+		for _, s := range c.Slots {
+			if s.Tipo == "month" {
+				agora := in.Agora
+				if agora.IsZero() {
+					agora = Agora()
+				}
+				if mes, ok := mesDaMensagem(msg, agora); ok {
+					vals[s.Nome] = mes
+				}
+			}
+		}
 		if m := reData.FindString(n); m != "" {
 			for _, s := range c.Slots {
 				if s.Tipo == "date" {
@@ -211,6 +222,29 @@ func (Regras) Extrair(_ context.Context, in Entrada) (Extracao, error) {
 		out.Restante = msg
 	}
 	return out, nil
+}
+
+var objetoEntrega = `(?:(?:o|a|esse|essa|este|esta|aquele|aquela|meu|minha) )?(?:pdf|boleto|arquivo|documento)`
+var respostaRecebida = regexp.MustCompile(`^(?:sim )?(?:eu )?(?:ja )?(?:(?:recebi|chegou|apareceu|veio)(?: ` + objetoEntrega + `)?|recebido|recebida)(?: sim)?(?: (?:obrigado|obrigada))?$`)
+var respostaNaoRecebida = regexp.MustCompile(`^(?:nao )?(?:eu )?(?:ainda )?nao (?:recebi|chegou|apareceu|veio)(?: ` + objetoEntrega + `)?(?: ainda)?$`)
+var pedidoReenvio = regexp.MustCompile(`^(?:por favor )?(?:(?:pode|poderia|consegue|voce pode|voce poderia) )?(?:reenvie|reenvia|reenviar|reenvia lo|reenvie o|reenvia o|reenviar o|reenvie a|reenvia a|reenviar a)(?: ` + objetoEntrega + `)?(?: (?:por favor|pf|obrigado|obrigada))?$`)
+var pedidoEnvioNovamente = regexp.MustCompile(`^(?:por favor )?(?:(?:pode|poderia|consegue|voce pode|voce poderia) )?(?:envie|envia|enviar|mande|manda|mandar)(?: ` + objetoEntrega + `)? (?:novamente|de novo)(?: (?:por favor|pf|obrigado|obrigada))?$`)
+
+func classificarRespostaEntrega(texto string) string {
+	frase := strings.Join(tokens(texto), " ")
+	if pedidoReenvio.MatchString(frase) || pedidoEnvioNovamente.MatchString(frase) {
+		return "reenviar"
+	}
+	if strings.ContainsAny(texto, "?¿") {
+		return ""
+	}
+	if respostaNaoRecebida.MatchString(frase) {
+		return "nao_recebido"
+	}
+	if respostaRecebida.MatchString(frase) {
+		return "recebido"
+	}
+	return ""
 }
 
 var palavrasDeSim = map[string]bool{"sim": true, "s": true, "ss": true, "ok": true, "okay": true, "pode": true, "confirmo": true, "confirma": true, "confirmado": true, "confirmar": true, "isso": true, "claro": true, "positivo": true, "beleza": true, "bora": true, "fechado": true, "vai": true, "vamos": true, "certo": true, "correto": true, "exato": true, "yes": true, "manda": true, "aceito": true}

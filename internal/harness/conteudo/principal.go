@@ -37,6 +37,9 @@ var redacaoDoBloco = map[TipoBloco]func(Bloco) string{
 	BlocoMontarTexto:  func(b Bloco) string { return `Redija com o modelo, seguindo: "` + Colapsar(b.Texto) + `".` },
 	BlocoReaproveitar: redigirReaproveitar,
 	BlocoResponder:    func(b Bloco) string { return "Responda no formato: " + Colapsar(b.Texto) },
+	BlocoDeclarativo: func(b Bloco) string {
+		return "Execute o passo `" + b.ID + "` conforme as condições e transições de caso.yaml."
+	},
 }
 
 // linhaDoBloco devolve texto vazio para um tipo desconhecido; ValidarFluxo recusa esse caso antes.

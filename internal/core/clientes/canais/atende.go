@@ -21,6 +21,44 @@ type ATENDESender struct {
 }
 
 func (a *ATENDESender) Enviar(ctx context.Context, destino entrada.Destino, texto string) error {
+	partes := DividirMensagem(texto, 4000)
+	var enviadas []string
+	for _, parte := range partes {
+		formatada := FormatarMensagem(parte)
+		if err := a.enviarMensagem(ctx, destino, map[string]string{"type": "text", "text": formatada}); err != nil {
+			if len(enviadas) > 0 {
+				return &entrada.EntregaParcial{Partes: enviadas, Erro: err}
+			}
+			return err
+		}
+		enviadas = append(enviadas, formatada)
+	}
+	return nil
+}
+
+func (a *ATENDESender) EnviarConteudo(ctx context.Context, destino entrada.Destino, conteudo entrada.ConteudoSaida) error {
+	if conteudo.Tipo == "texto" {
+		return a.Enviar(ctx, destino, conteudo.Texto)
+	}
+	var mensagem map[string]string
+	switch conteudo.Tipo {
+	case "imagem":
+		mensagem = map[string]string{"type": "image", "mediaUrl": conteudo.URL, "mimeType": "image/png"}
+	case "documento":
+		mensagem = map[string]string{"type": "document", "mediaUrl": conteudo.URL}
+		if conteudo.NomeArquivo != "" {
+			mensagem["filename"] = conteudo.NomeArquivo
+		}
+	default:
+		return errors.New("ATENDE: tipo de conteúdo desconhecido")
+	}
+	if conteudo.Legenda != "" {
+		mensagem["caption"] = conteudo.Legenda
+	}
+	return a.enviarMensagem(ctx, destino, mensagem)
+}
+
+func (a *ATENDESender) enviarMensagem(ctx context.Context, destino entrada.Destino, mensagem map[string]string) error {
 	if strings.TrimSpace(a.BaseURL) == "" || strings.TrimSpace(a.APIKey) == "" {
 		return errors.New("ATENDE: configuração de envio incompleta")
 	}
@@ -35,38 +73,30 @@ func (a *ATENDESender) Enviar(ctx context.Context, destino entrada.Destino, text
 		}
 		client = &copia
 	}
-	partes := DividirMensagem(texto, 4000)
-	var enviadas []string
-	falha := func(err error) error {
-		if len(enviadas) == 0 {
-			return err
-		}
-		return &entrada.EntregaParcial{Partes: append([]string(nil), enviadas...), Erro: err}
+	corpo, err := json.Marshal(map[string]any{
+		"contact": map[string]string{"phone": destino.Telefone},
+		"message": mensagem,
+	})
+	if err != nil {
+		return fmt.Errorf("ATENDE: preparar mensagem: %w", err)
 	}
-	for i, parte := range partes {
-		formatada := FormatarMensagem(parte)
-		corpo, err := json.Marshal(map[string]any{
-			"contact": map[string]string{"phone": destino.Telefone},
-			"message": map[string]string{"type": "text", "text": formatada},
-		})
-		if err != nil {
-			return falha(fmt.Errorf("ATENDE: preparar parte %d: %w", i+1, err))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(a.BaseURL, "/")+"/integrations/messages", bytes.NewReader(corpo))
+	if err != nil {
+		return fmt.Errorf("ATENDE: preparar mensagem: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-api-key", a.APIKey)
+	res, err := client.Do(req)
+	if err != nil {
+		return &entrada.EntregaIncerta{Erro: comfalha.ComPilha(fmt.Errorf("ATENDE: envio falhou: %w", err))}
+	}
+	_ = res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		err := comfalha.ComPilha(fmt.Errorf("ATENDE: respondeu HTTP %d", res.StatusCode))
+		if res.StatusCode == http.StatusRequestTimeout || res.StatusCode >= 500 {
+			return &entrada.EntregaIncerta{Erro: err}
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(a.BaseURL, "/")+"/integrations/messages", bytes.NewReader(corpo))
-		if err != nil {
-			return falha(fmt.Errorf("ATENDE: preparar parte %d: %w", i+1, err))
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("x-api-key", a.APIKey)
-		res, err := client.Do(req)
-		if err != nil {
-			return falha(comfalha.ComPilha(fmt.Errorf("ATENDE: parte %d de %d falhou: %w", i+1, len(partes), err)))
-		}
-		_ = res.Body.Close()
-		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return falha(comfalha.ComPilha(fmt.Errorf("ATENDE: parte %d de %d respondeu HTTP %d", i+1, len(partes), res.StatusCode)))
-		}
-		enviadas = append(enviadas, formatada)
+		return err
 	}
 	return nil
 }

@@ -46,7 +46,7 @@ func NovosPedidosPostgres(b banco.Banco) *PedidosPostgres {
 }
 
 func (p *PedidosPostgres) Ler(ctx context.Context, empresa string, canal uuid.UUID, c escopo.Contato) (pedidos.Carteira, error) {
-	tx, err := p.banco.Pool.Begin(ctx)
+	tx, err := p.banco.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return pedidos.Carteira{}, err
 	}
@@ -144,6 +144,9 @@ func (s *PedidosRoteados) Gravar(ctx context.Context, c escopo.Contato, cart ped
 		if err := adotarTrocas(cart, res.Trocas); err != nil {
 			return errors.Join(atende.ErrGravacaoIncerta, err)
 		}
+		if cart.Revisao != nil {
+			*cart.Revisao++
+		}
 		return nil
 	}
 	return s.cliente.gravarPedidos(ctx, c, cart)
@@ -171,6 +174,8 @@ func (s *PedidosRoteados) Listar(ctx context.Context, empresa string) ([]pedidos
 }
 
 func registrarPedidos(mux *http.ServeMux, store OperacoesPedidos, token string) {
+	registrarReservaEntrega(mux, store, token)
+	registrarResultadoEntrega(mux, store, token)
 	mux.HandleFunc("POST "+rotaLerPedidos, func(w http.ResponseWriter, r *http.Request) {
 		var p pedidoCarteira
 		if !lerPedido(w, r, token, limitePedidos, &p) || !validarPedidoCarteira(w, p, false) {
@@ -228,6 +233,8 @@ func validarPedidoCarteira(w http.ResponseWriter, p pedidoCarteira, escrita bool
 
 func responderErroPedidos(w http.ResponseWriter, operacao string, err error, escrita bool) {
 	switch {
+	case escrita && errors.Is(err, pedidos.ErrRevisaoConflitante):
+		responderPedidos(w, respostaCarteira{Operacao: operacao, Resultado: "conflito_revisao"}, http.StatusConflict)
 	case escrita && (errors.Is(err, atende.ErrGravacaoIncerta) || errors.Is(err, banco.ErrCommitIncerto)):
 		responderPedidos(w, respostaCarteira{Operacao: operacao, Resultado: "incerta"}, http.StatusInternalServerError)
 	case errors.Is(err, atende.ErrEscopoSessao) || errors.Is(err, atende.ErrGravacaoRecusada):
@@ -321,9 +328,14 @@ func (c *Cliente) gravarPedidos(ctx context.Context, contato escopo.Contato, car
 		if err := adotarTrocas(cart, res.Trocas); err != nil {
 			return erroIncerto(op, err)
 		}
+		if cart.Revisao != nil {
+			*cart.Revisao++
+		}
 		return nil
 	case status == http.StatusForbidden && res.Resultado == "recusada":
 		return errors.Join(atende.ErrGravacaoNaoAplicada, atende.ErrGravacaoRecusada, atende.ErrEscopoSessao)
+	case status == http.StatusConflict && res.Resultado == "conflito_revisao":
+		return errors.Join(atende.ErrGravacaoNaoAplicada, pedidos.ErrRevisaoConflitante)
 	case status == http.StatusConflict && res.Resultado == "protocolo_em_uso":
 		return errors.Join(atende.ErrGravacaoNaoAplicada, pedidos.ErrProtocoloEmUso)
 	case status == http.StatusUnprocessableEntity && res.Resultado == "nao_aplicada":

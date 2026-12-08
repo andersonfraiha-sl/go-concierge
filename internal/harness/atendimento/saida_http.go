@@ -25,11 +25,28 @@ type saidaRecusada struct{ erro error }
 func (e *saidaRecusada) Error() string { return e.erro.Error() }
 func (e *saidaRecusada) Unwrap() error { return e.erro }
 
+type entregaRecusada struct{ erro error }
+
+func (e *entregaRecusada) Error() string { return e.erro.Error() }
+func (e *entregaRecusada) Unwrap() error { return e.erro }
+
 func (c *ClienteSaida) Disponivel(d entrada.Destino) bool {
 	return d.Conector == "atende" || d.Conector == "atende-emulado"
 }
 
 func (c *ClienteSaida) Enviar(ctx context.Context, destino entrada.Destino, texto string) error {
+	return c.enviar(ctx, entrada.ComandoSaida{Operacao: "enviar", Destino: destino, Texto: texto})
+}
+
+func (c *ClienteSaida) EnviarConteudo(ctx context.Context, destino entrada.Destino, chave string, conteudo entrada.ConteudoSaida) error {
+	limitado := *c
+	if limitado.Prazo <= 0 || limitado.Prazo > 120*time.Second {
+		limitado.Prazo = 120 * time.Second
+	}
+	return limitado.enviar(ctx, entrada.ComandoSaida{Operacao: "enviar", Destino: destino, Chave: chave, Conteudo: &conteudo})
+}
+
+func (c *ClienteSaida) enviar(ctx context.Context, comando entrada.ComandoSaida) error {
 	if ctx.Err() != nil || !entrada.AutorizarEntrega(ctx) {
 		return entrada.ErrEntregaSuprimida
 	}
@@ -39,7 +56,7 @@ func (c *ClienteSaida) Enviar(ctx context.Context, destino entrada.Destino, text
 	}
 	ctx, cancelar := context.WithTimeout(context.WithoutCancel(ctx), prazo)
 	defer cancelar()
-	res, err := c.executar(ctx, entrada.ComandoSaida{Operacao: "enviar", Destino: destino, Texto: texto})
+	res, err := c.executar(ctx, comando)
 	if err != nil {
 		var recusada *saidaRecusada
 		if errors.As(err, &recusada) {
@@ -57,7 +74,7 @@ func (c *ClienteSaida) Enviar(ctx context.Context, destino entrada.Destino, text
 		}
 		return incerta
 	}
-	falha := errors.New(res.Erro)
+	falha := &entregaRecusada{erro: errors.New(res.Erro)}
 	if len(res.Partes) != 0 {
 		return &entrada.EntregaParcial{Partes: res.Partes, Erro: falha}
 	}

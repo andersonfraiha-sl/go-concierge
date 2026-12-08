@@ -39,6 +39,7 @@ const (
 	ferramentaEmpresaPorDocumento = "gruvi.bff.building-operation.get-company-by-document-controller-handle"
 	ferramentaPacotes             = "gruvi.bff.building-operation.fetch-unit-packages-controller-handle"
 	ferramentaCodigoRetirada      = "gruvi.bff.building-operation.get-package-delivery-code-controller-handle"
+	ferramentaBoletoUnidade       = "gruvi.bff.building-operation.get-unit-fee-by-unit-id-controller-handle"
 	ferramentaMotivosVisita       = "gruvi.bff.building-operation.fetch-visit-reasons-controller-handle"
 	ferramentaCobrancas           = "gruvi.bff.mobile.fetch-fees-controller-handle-1"
 	ferramentaCobranca            = "gruvi.bff.mobile.get-fee-by-id-controller-handle-2"
@@ -173,6 +174,7 @@ var comContextoB2C = map[string]bool{
 	ferramentaEmpresaPorDocumento: true,
 	ferramentaPacotes:             true,
 	ferramentaCodigoRetirada:      true,
+	ferramentaBoletoUnidade:       true,
 	ferramentaMotivosVisita:       true,
 	ferramentaCriarVisita:         true,
 	ferramentaCobrancas:           true,
@@ -206,7 +208,7 @@ func fixarContextoB2C(nome string, params, contexto map[string]any) error {
 	}
 	params["companyId"] = companyID
 	switch nome {
-	case ferramentaEmpresaPorDocumento, ferramentaPacotes, ferramentaCodigoRetirada:
+	case ferramentaEmpresaPorDocumento, ferramentaPacotes, ferramentaCodigoRetirada, ferramentaBoletoUnidade:
 		telefone, existe := contexto["filter_mobile_number"]
 		if !existe || strings.TrimSpace(fmt.Sprint(telefone)) == "" {
 			return fmt.Errorf("telefone B2C ausente")
