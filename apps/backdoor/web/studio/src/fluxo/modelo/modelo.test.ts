@@ -78,6 +78,8 @@ function blocosDeTipos(...tipos: TipoBloco[]): Bloco[] {
         return bloco(tipo, id, { campos: ['c'], confirmacao: 'resposta' });
       case 'formulario':
         return bloco(tipo, id, { de: 'd' });
+      case 'declarativo':
+        return bloco(tipo, id, { extra: { finish: 'concluido' } });
       case 'confirmar':
       case 'montar_texto':
       case 'responder':
@@ -399,7 +401,9 @@ describe('edicao', () => {
 
 describe('catalogo de blocos', () => {
   it('omiteOResponderDosInseriveis', () => {
-    expect(TIPOS_INSERIVEIS).toEqual(TIPOS_BLOCO.filter((t) => t !== 'responder'));
+    expect(TIPOS_INSERIVEIS).toEqual(
+      TIPOS_BLOCO.filter((t) => t !== 'responder' && t !== 'declarativo'),
+    );
   });
 
   it('criaBlocoVazioComOsDefaults', () => {

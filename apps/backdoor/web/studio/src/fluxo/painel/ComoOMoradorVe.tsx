@@ -27,6 +27,7 @@ function previaDoBloco(bloco: Bloco): Previa {
       return bolha(bloco.texto);
     case 'perguntar':
       return chips(bloco.campos);
+    case 'declarativo':
     case 'buscar_dados':
     case 'gravar_no_sistema':
     case 'formulario':

@@ -11,6 +11,7 @@ export const TIPOS_BLOCO = [
   'montar_texto',
   'reaproveitar',
   'responder',
+  'declarativo',
 ] as const;
 export type TipoBloco = (typeof TIPOS_BLOCO)[number];
 
@@ -61,6 +62,7 @@ export const BlocoSchema = z.discriminatedUnion('tipo', [
     pergunta: texto,
   }),
   z.object({ ...base, tipo: z.literal('responder'), texto }),
+  z.object({ ...base, tipo: z.literal('declarativo') }),
 ]);
 export type Bloco = z.infer<typeof BlocoSchema>;
 

@@ -99,6 +99,46 @@ describe('AvancadoPage', () => {
     });
   });
 
+  it('abreESalvaCasoYamlComFluxoDeclarativo', async () => {
+    const corpos: unknown[] = [];
+    const caminho = 'concierge/agentes/boleto';
+    const arvoreComCaso = {
+      agentes: [
+        {
+          ...arvore.agentes[0],
+          subagentes: [{ ...arvore.agentes[0], caminho, nome: 'boleto', caso: true }],
+        },
+      ],
+    };
+    const yaml = 'id: boleto\nsteps:\n  - id: fim\n    finish: concluido\n';
+    const consultas: string[] = [];
+    responderCom(
+      rotas(construtor, {
+        'GET /api/agentes': () => json(arvoreComCaso),
+        'GET /api/agente': () => json({ ...agente, agente: { ...agente.agente, caminho } }),
+        'GET /api/arquivo': (req) => {
+          consultas.push(req.url);
+          return json({ caminho: 'caso.yaml', conteudo: yaml });
+        },
+        ...gravadorDe('PUT /api/arquivo', corpos, { salvo: 'caso.yaml' }),
+      }),
+    );
+    const rota = `/avancado?${new URLSearchParams({ aba: 'arquivos', item: caminho, arquivo: 'caso.yaml' })}`;
+    const { user } = renderComProvedores(<AvancadoPage />, { rota });
+    const editor = await screen.findByDisplayValue(/id: boleto/);
+    expect(new URL(consultas[0] ?? '').searchParams.get('agente')).toBe(caminho);
+    expect(new URL(consultas[0] ?? '').searchParams.get('caminho')).toBe('caso.yaml');
+    await user.click(screen.getByRole('button', { name: 'Editar' }));
+    await user.type(editor, 'summary: consulta condominial');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(corpos).toHaveLength(1));
+    expect(corpos[0]).toEqual({
+      agente: caminho,
+      caminho: 'caso.yaml',
+      conteudo: `${yaml}summary: consulta condominial`,
+    });
+  });
+
   it('cancelsEditAndRestoresSavedText', async () => {
     responderCom(rotas(construtor));
     const { user } = renderComProvedores(<AvancadoPage />, { rota: '/avancado?aba=arquivos' });

@@ -161,6 +161,59 @@ describe('FluxoAba', () => {
     vi.useRealTimers();
   });
 
+  it('ofereceLinkParaEdicaoAvancadaQuandoPermitida', async () => {
+    const avancado: Eu = {
+      ...construtor,
+      permissoes: [...construtor.permissoes, 'studio.avancado'],
+    };
+    const declarativo = {
+      ...fixture,
+      fluxo: {
+        ...fixture.fluxo,
+        blocos: [
+          ...fixture.fluxo.blocos.slice(0, -1),
+          { id: 'fim', tipo: 'declarativo', extra: { finish: 'concluido' } },
+        ],
+      },
+    };
+    responderCom(
+      rotas(avancado, { 'GET /api/skills/agendar-mudanca/fluxo': () => json(declarativo) }),
+    );
+    montar();
+    const link = await screen.findByRole('link', { name: 'Abrir no Avançado' });
+    const destino = new URL(link.getAttribute('href') ?? '', 'http://localhost');
+    expect(destino.pathname).toBe('/avancado');
+    expect(destino.searchParams.get('aba')).toBe('arquivos');
+    expect(destino.searchParams.get('item')).toBe('skills/agendar-mudanca');
+    expect(destino.searchParams.get('arquivo')).toBe('caso.yaml');
+    await selecionar('Passo avançado');
+    expect(screen.getByText('Este passo pode ser alterado na área Avançado.')).toBeInTheDocument();
+  });
+
+  it.each([gestor, { ...gestor, permissoes: [...gestor.permissoes, 'studio.avancado'] }])(
+    'orientaQuemNaoPodeEditarOAvancado',
+    async (usuario) => {
+      const declarativo = {
+        ...fixture,
+        fluxo: {
+          ...fixture.fluxo,
+          blocos: [
+            ...fixture.fluxo.blocos.slice(0, -1),
+            { id: 'fim', tipo: 'declarativo', extra: { finish: 'concluido' } },
+          ],
+        },
+      };
+      responderCom(
+        rotas(usuario, { 'GET /api/skills/agendar-mudanca/fluxo': () => json(declarativo) }),
+      );
+      montar();
+      expect(
+        await screen.findByText(/Para alterá-lo, fale com quem constrói as skills/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Abrir no Avançado' })).not.toBeInTheDocument();
+    },
+  );
+
   it('rendersOneBlockPerStepInOrder', async () => {
     responderCom(rotas(construtor));
     const { container } = montar();

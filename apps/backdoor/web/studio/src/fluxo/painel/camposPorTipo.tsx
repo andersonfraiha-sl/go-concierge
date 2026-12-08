@@ -94,6 +94,7 @@ const CAMPOS: { [T in TipoBloco]: (props: CamposProps<T>) => ReactNode } = {
       />
     </>
   ),
+  declarativo: () => <p>Este passo pode ser alterado na área Avançado.</p>,
   responder: ({ bloco, editavel, onMudar }) => (
     <Texto
       rotulo="Resposta"

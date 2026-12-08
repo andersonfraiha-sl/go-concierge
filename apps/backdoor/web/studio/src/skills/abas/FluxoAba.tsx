@@ -2,7 +2,9 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { usePodeEditar } from '@/acesso/eu';
+import { ARQUIVO_DE_CASO } from '@/avancado/contratos';
 import { AvisoDeConflito } from '@/copiloto/AvisoDeConflito';
 import { useCopiloto } from '@/copiloto/CopilotoProvider';
 import { useContextoDaTela } from '@/copiloto/useContextoDaTela';
@@ -45,17 +47,25 @@ function ehSemFluxo(erro: Error): boolean {
   return erro instanceof ApiError && erro.status === 404 && erro.codigo === 'SEM_FLUXO';
 }
 
-export function FluxoAba({ nome }: Props): ReactNode {
+export function FluxoAba({ nome, caminho }: Props): ReactNode {
   const lido = useFluxo(nome);
   useContextoDaTela({ tela: 'fluxo', skill: nome });
   if (lido.isPending) return <CircularProgress aria-label="Carregando fluxo" />;
   if (lido.isError)
     return <FalhaDoFluxo erro={lido.error} onTentarDeNovo={() => void lido.refetch()} />;
-  return <EditorDeFluxo key={nome} nome={nome} lido={lido.data} />;
+  return <EditorDeFluxo key={nome} nome={nome} caminho={caminho} lido={lido.data} />;
 }
 
 /** Faixa no topo do canvas quando o gestor só pode ver o passo a passo, não editá-lo. */
-function AvisoDeSoLeitura(): ReactNode {
+function AvisoDeSoLeitura({
+  avancado = false,
+  caminho,
+}: {
+  avancado?: boolean;
+  caminho: string;
+}): ReactNode {
+  const podeEditarAvancado = usePodeEditar('studio.avancado');
+  const destino = `/avancado?${new URLSearchParams({ aba: 'arquivos', item: caminho, arquivo: ARQUIVO_DE_CASO })}`;
   return (
     <Box
       sx={{
@@ -73,8 +83,18 @@ function AvisoDeSoLeitura(): ReactNode {
     >
       <LockOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
       <Typography variant="body2" sx={{ color: 'text.strong' }}>
-        Você vê o passo a passo como gestor. Para mudar, fale com quem constrói as skills ou peça ao
-        Copiloto uma explicação.
+        {avancado ? (
+          <>
+            Este fluxo tem etapas avançadas.{' '}
+            {podeEditarAvancado ? (
+              <Link to={destino}>Abrir no Avançado</Link>
+            ) : (
+              'Para alterá-lo, fale com quem constrói as skills.'
+            )}
+          </>
+        ) : (
+          'Você vê o passo a passo como gestor. Para mudar, fale com quem constrói as skills ou peça ao Copiloto uma explicação.'
+        )}
       </Typography>
     </Box>
   );
@@ -91,11 +111,12 @@ function FalhaDoFluxo({ erro, onTentarDeNovo }: { erro: Error; onTentarDeNovo: (
   );
 }
 
-type EditorProps = { nome: string; lido: FluxoLido };
+type EditorProps = { nome: string; caminho: string; lido: FluxoLido };
 
-function EditorDeFluxo({ nome, lido }: EditorProps): ReactNode {
+function EditorDeFluxo({ nome, caminho, lido }: EditorProps): ReactNode {
   const [fluxo, setFluxo] = useState<Fluxo>(lido.fluxo);
-  const editavel = usePodeEditar('skills.editar_fluxo');
+  const podeEditar = usePodeEditar('skills.editar_fluxo');
+  const editavel = podeEditar && !fluxo.blocos.some((bloco) => bloco.tipo === 'declarativo');
   const catalogo = useCatalogoDeFerramentas();
   const { locais, problemas, setProblemasDoServidor } = useProblemasDoFluxo(fluxo, lido.problemas);
   const salvamento = useSalvamentoDoFluxo({
@@ -133,6 +154,7 @@ function EditorDeFluxo({ nome, lido }: EditorProps): ReactNode {
       />
       <CanvasEPainel
         nome={nome}
+        caminho={caminho}
         fluxo={fluxo}
         problemas={problemas}
         catalogo={catalogo}
@@ -244,6 +266,7 @@ function useTituloDaInformacao(fluxo: Fluxo) {
 
 type PropsDoCanvas = {
   nome: string;
+  caminho: string;
   fluxo: Fluxo;
   problemas: ProblemaFluxo[];
   catalogo: CatalogoDeFerramentas;
@@ -254,7 +277,7 @@ type PropsDoCanvas = {
 
 // por que: monta canvas e painel lado a lado; o que tem de lógica já saiu para os hooks acima.
 function CanvasEPainel(props: PropsDoCanvas): ReactNode {
-  const { nome, fluxo, problemas, catalogo, editavel, edicao, onMudarFluxo } = props;
+  const { nome, caminho, fluxo, problemas, catalogo, editavel, edicao, onMudarFluxo } = props;
   const { alvosRealcados } = useCopiloto();
   const realcados = useMemo(() => blocosRealcados(alvosRealcados, nome), [alvosRealcados, nome]);
   const tituloDaFerramenta = useTituloDaFerramenta(catalogo);
@@ -274,7 +297,12 @@ function CanvasEPainel(props: PropsDoCanvas): ReactNode {
       }}
     >
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        {!editavel && <AvisoDeSoLeitura />}
+        {!editavel && (
+          <AvisoDeSoLeitura
+            caminho={caminho}
+            avancado={fluxo.blocos.some((bloco) => bloco.tipo === 'declarativo')}
+          />
+        )}
         <FluxoCanvas
           fluxo={fluxo}
           problemas={problemas}

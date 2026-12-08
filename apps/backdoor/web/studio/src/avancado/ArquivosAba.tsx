@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { pode, useEu } from '@/acesso/eu';
 import { type Arquivo, lerModeloDeArquivo, salvarArquivo, useAgente } from '@/catalogo/contratos';
 import { type EstiloDoRealce, useCopiloto, useRealceDoCopiloto } from '@/copiloto/CopilotoProvider';
@@ -35,17 +36,20 @@ function usePrimeiroArquivoAberto(
   grupos: readonly GrupoDeArquivos[],
   aberto: string | null,
   setAberto: (caminho: string) => void,
+  solicitado: string | null,
 ): void {
   useEffect(() => {
     if (aberto !== null) return;
-    const primeiro = grupos[0]?.arquivos[0];
-    if (primeiro) setAberto(primeiro.caminho);
-  }, [grupos, aberto, setAberto]);
+    const arquivos = grupos.flatMap((grupo) => grupo.arquivos);
+    const inicial = arquivos.find((arquivo) => arquivo.caminho === solicitado) ?? arquivos[0];
+    if (inicial) setAberto(inicial.caminho);
+  }, [grupos, aberto, setAberto, solicitado]);
 }
 
 export function ArquivosAba({ no, editar }: Props): ReactNode {
   const agente = useAgente(no.caminho);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [parametros] = useSearchParams();
   const [criando, setCriando] = useState(false);
   const criar = useCriarArquivo(no.caminho, (caminho) => {
     setCriando(false);
@@ -65,7 +69,7 @@ export function ArquivosAba({ no, editar }: Props): ReactNode {
         )
       : {},
   );
-  usePrimeiroArquivoAberto(grupos, aberto, setAberto);
+  usePrimeiroArquivoAberto(grupos, aberto, setAberto, parametros.get('arquivo'));
 
   if (agente.isPending) return <Typography color="textSecondary">Carregando…</Typography>;
   if (agente.isError) {

@@ -68,6 +68,12 @@ export const BLOCOS: Record<TipoBloco, DescricaoDoBloco> = {
     categoria: 'ask',
     Icone: ReplayOutlined,
   },
+  declarativo: {
+    rotulo: 'Passo avançado',
+    descricao: 'Configuração preservada na área Avançado.',
+    categoria: 'logic',
+    Icone: DescriptionOutlined,
+  },
   responder: {
     rotulo: 'Responder',
     descricao: 'A resposta final ao morador.',
@@ -77,7 +83,7 @@ export const BLOCOS: Record<TipoBloco, DescricaoDoBloco> = {
 };
 
 export const TIPOS_INSERIVEIS: readonly TipoBloco[] = TIPOS_BLOCO.filter(
-  (tipo) => tipo !== 'responder',
+  (tipo) => tipo !== 'responder' && tipo !== 'declarativo',
 );
 
 /** Bloco vazio: o parse preenche os defaults de cada tipo. */
@@ -119,6 +125,8 @@ function resumoBruto(
       return juntarComE(bloco.campos.map(tituloDaInformacao));
     case 'formulario':
       return bloco.de && `Campos de ${bloco.de}`;
+    case 'declarativo':
+      return Object.keys(bloco.extra ?? {}).join(', ');
     case 'confirmar':
     case 'montar_texto':
     case 'responder':

@@ -25,6 +25,8 @@ const ROTULO_DO_TEXTO = {
 /** Rótulo do primeiro campo sem o qual o bloco não funciona, ou null se estão preenchidos. */
 function campoVazio(bloco: Bloco): string | null {
   switch (bloco.tipo) {
+    case 'declarativo':
+      return null;
     case 'buscar_dados':
     case 'gravar_no_sistema':
       return exigir(temTexto(bloco.recurso), 'a ferramenta');
@@ -102,6 +104,7 @@ function chavesEmitidas(bloco: Bloco): string[] {
       ]);
     case 'reaproveitar':
       return chavesDoReaproveitar(bloco);
+    case 'declarativo':
     case 'perguntar':
     case 'confirmar':
     case 'montar_texto':
@@ -170,6 +173,7 @@ function problemasDoResponder(blocos: readonly Bloco[]): ProblemaFluxo[] {
   );
   const respostas = blocos.filter((b) => ehResponder(b.tipo)).length;
   const outros = blocos.length - respostas;
+  if (respostas === 0 && blocos.some((b) => b.tipo === 'declarativo')) return foraDoFim;
   if (respostas === 0)
     return [...foraDoFim, erro('SEM_RESPONDER', 'O fluxo precisa terminar com um Responder.')];
   if (respostas === 1 && outros === 0) {
